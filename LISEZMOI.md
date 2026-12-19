@@ -23,7 +23,7 @@ Sans GitHub : déposer le dossier `docs` sur <https://app.netlify.com/drop>, qui
 ## 3. Ajouter les partitions
 
 1. Copier les fichiers du dossier `scores` vers les **Téléchargements** de la tablette : câble USB, Quick Share ou Google Drive.
-2. Dans Pupitre : **Ajouter des partitions**, puis sélectionner tous les fichiers d'un coup (appui long sur le premier).
+2. Dans Pupitre : **Ajouter des partitions**, puis sélectionner tous les fichiers d'un coup (appui long sur le premier). L'explorateur de fichiers s'ouvre : si les partitions ne sont pas visibles, toucher ☰ en haut à gauche, puis **Téléchargements**.
 
 Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. Désinstaller l'application ou effacer les données de Chrome supprime aussi les partitions ajoutées : gardez les fichiers d'origine.
 

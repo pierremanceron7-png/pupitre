@@ -22,7 +22,7 @@ test('application', { concurrency: true }, async (t) => {
         while (Date.now() < fin) { const e = await page.evaluate(() => ({ m: +document.getElementById('m-now').textContent, p: [...document.querySelectorAll('.page.on g.measure')].map((x) => +x.id.slice(1) + 1), run: document.getElementById('stand').classList.contains('running') })); const k = `${e.m}/${e.p[0]}`; if (k !== derniere) journal.push(e); derniere = k; if (!e.run) break; await attendre(30); }
         const der = journal.at(-1); assert.equal(der.m, 59); assert.ok(der.p.includes(59));
         for (const e of journal) assert.ok(e.p.includes(e.m) || e.p[0] === e.m + 1, `mesure ${e.m} jouée, page ${e.p[0]}-${e.p.at(-1)} affichée`);
-        assert.ok(journal.some((e) => e.p[0] === e.m + 1), 'la page doit tourner un peu avant la fin'); assert.equal(new Set(journal.map((e) => e.m)).size, 55);
+        assert.ok(journal.some((e) => e.p[0] === e.m + 1), 'la page doit tourner un peu avant la fin'); const vues = new Set(journal.map((e) => e.m)); assert.deepEqual(Array.from({ length: 55 }, (_, i) => i + 5).filter((m) => !vues.has(m)), [], 'mesures jamais affichées');
         assert.deepEqual(A.errors.filter((x) => !/Service Worker/.test(x)), []);
       } finally { await A.close(); }
     }),
@@ -52,6 +52,21 @@ test('application', { concurrency: true }, async (t) => {
         tt.diagnostic(`mesure affichée juste (à une près) ${(100 * ok / n).toFixed(1)} % du temps ; page tournée à la mesure ${tourne?.v} (dernière de la page : ${pageUne.at(-1)})`);
         assert.ok(ok / n > 0.95, ecarts.join(' ')); assert.ok(tourne && Math.abs(tourne.v - pageUne.at(-1)) <= 1, JSON.stringify(tourne)); assert.deepEqual(A.errors.filter((x) => !/Service Worker/.test(x)), []);
       } finally { await A.close(); fs.rmSync(path.dirname(wav), { recursive: true, force: true }); }
+    }),
+    t.test('bouton « Ajouter des partitions » : explorateur de fichiers, jamais l\'appareil photo', async () => {
+      const A = await tablette(), { page, ctx } = A, f = fichiers.find((x) => x.includes('facile')), xml = fs.readFileSync(path.join(DIR, f), 'utf8'), ajoutes = (p, n) => p.waitForFunction((k) => document.querySelectorAll('#pieces .more').length === k, n, { timeout: 5000 });
+      try {
+        // 1. Chrome récent : accès direct aux fichiers (annulation, puis deux fichiers)
+        await ctx.addInitScript(([nom, txt]) => { if (window.name === 'ancien') { delete window.showOpenFilePicker; return; } window.__appels = []; window.showOpenFilePicker = async (o) => { window.__appels.push(o); if (window.__appels.length === 1) throw new DOMException('annulé', 'AbortError'); return ['A ', 'B '].map((k) => ({ getFile: async () => new File([txt], k + nom) })); }; }, [f, xml]);
+        await page.reload(); await page.waitForSelector('#pieces .open'); await page.locator('#add').tap(); await attendre(200); assert.equal(await page.locator('#pieces .more').count(), 0);
+        await page.locator('#add').tap(); await ajoutes(page, 2); assert.deepEqual(await page.evaluate(() => window.__appels.at(-1)), { multiple: true });
+        // 2. Refus du navigateur : on retombe sur le champ fichier au toucher suivant
+        await page.evaluate(() => { window.showOpenFilePicker = async () => { throw new DOMException('refus', 'SecurityError'); }; }); await page.locator('#add').tap(); await page.waitForFunction(() => /encore une fois/.test(document.getElementById('lib-note').textContent));
+        let [choix] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#add').tap()]); assert.ok(choix.isMultiple()); await choix.setFiles([{ name: 'C.musicxml', mimeType: 'application/octet-stream', buffer: Buffer.from(xml) }]); await ajoutes(page, 3);
+        // 3. Chrome plus ancien : champ fichier d'emblée ; ce type-là fait écarter l'appareil photo par Chrome Android
+        await page.evaluate(() => { window.name = 'ancien'; }); await page.reload(); await page.waitForSelector('#pieces .open'); assert.equal(await page.evaluate(() => typeof window.showOpenFilePicker), 'undefined');
+        [choix] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#add').tap()]); const accept = (await page.locator('#file').getAttribute('accept')).split(','); assert.ok(accept.includes('application/octet-stream') && !accept.some((a) => /image|video|audio|\*/.test(a)));
+      } finally { await A.close(); }
     }),
     t.test('installation, fonctionnement sans Internet, ajout de partitions', async () => {
       const A = await tablette({ sw: 'allow' }), { page, ctx } = A;

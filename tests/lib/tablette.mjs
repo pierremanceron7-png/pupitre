@@ -14,5 +14,5 @@ export async function tablette({ args = [], portrait = false, port = 0, sw = 'bl
 }
 export async function ouvrir(page, titre) {
   await page.locator('#pieces .open', { hasText: titre }).first().tap();
-  await page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 60000 });
+  await page.waitForFunction(() => !document.getElementById('play').disabled && document.querySelector('.page.on g.measure'), null, { timeout: 60000 });
 }

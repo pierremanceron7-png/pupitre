@@ -49,8 +49,22 @@ function drawLibrary(message = '') {
   }));
 }
 
-$('file').onchange = async (e) => {
-  const files = [...e.target.files]; e.target.value = '';
+// Sur Android, showOpenFilePicker ouvre directement l'explorateur de fichiers. À défaut, on passe par le champ fichier.
+let directPicker = typeof window.showOpenFilePicker === 'function';
+$('add').onclick = async () => {
+  if (!directPicker) { $('file').click(); return; }
+  let handles;
+  try { handles = await window.showOpenFilePicker({ multiple: true }); }
+  catch (err) {
+    if (err.name === 'AbortError') return;   // choix annulé
+    directPicker = false; drawLibrary('L\'explorateur de fichiers ne s\'est pas ouvert. Touchez encore une fois « Ajouter des partitions ».');
+    return;
+  }
+  addFiles(await Promise.all(handles.map((h) => h.getFile())));
+};
+$('file').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files); };
+
+async function addFiles(files) {
   const bad = []; let ok = 0;
   for (const f of files) {
     $('lib-note').textContent = `Lecture de ${f.name}…`;
@@ -64,7 +78,7 @@ $('file').onchange = async (e) => {
   if (ok) navigator.storage?.persist?.();
   await loadLibrary();
   if (bad.length) drawLibrary(`${bad.length} fichier(s) non ajouté(s). ${bad.join(' — ')}`);
-};
+}
 
 function pieceMenu(p) {
   const d = $('piece-menu');

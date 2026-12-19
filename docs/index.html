@@ -19,8 +19,9 @@
     <h1>Pupitre</h1>
     <div class="head-actions">
       <button id="install" class="btn" hidden>Installer sur la tablette</button>
-      <label class="btn primary" for="file">Ajouter des partitions</label>
-      <input id="file" type="file" multiple hidden>
+      <button id="add" class="btn primary">Ajouter des partitions</button>
+      <!-- « application/octet-stream » : sans lui, Android propose l'appareil photo au lieu des fichiers. -->
+      <input id="file" type="file" accept=".musicxml,.mxl,.xml,application/octet-stream" multiple hidden>
     </div>
   </header>
   <p id="lib-note" class="hint" role="status"></p>

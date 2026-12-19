@@ -1,6 +1,6 @@
 // Généré par tools/build.mjs — ne pas modifier à la main.
 // Tout est mis en réserve à l'installation : ensuite l'application n'a plus besoin d'Internet.
-const CACHE = 'pupitre-8a6bcb62a5f5';
+const CACHE = 'pupitre-a06f52914d8e';
 const FILES = [
  "./",
  "css/app.css",
