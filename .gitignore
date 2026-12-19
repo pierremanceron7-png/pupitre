@@ -1,0 +1,5 @@
+node_modules/
+# Partitions : jamais publiées
+scores/
+*.musicxml
+*.mxl

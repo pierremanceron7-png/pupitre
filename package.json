@@ -1,0 +1,17 @@
+{
+  "name": "tourne-pages-orgue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pupitre : partition qui tourne ses pages toute seule, pour orgue a tuyaux",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:orgue": "node tests/vrais-tuyaux.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "verovio": "^6.4.1"
+  }
+}

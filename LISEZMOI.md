@@ -1,0 +1,53 @@
+# Pupitre – la partition qui tourne ses pages toute seule
+
+Application web installable pour Galaxy Tab A9+ (Android, Chrome). Gratuite, sans compte, sans publicité, sans Internet une fois installée.
+
+## 1. La mettre en ligne (une seule fois)
+
+Le micro n'est autorisé que sur une adresse en `https`. GitHub Pages en donne une gratuitement.
+
+1. Créer un dépôt **public** nommé `pupitre` sur GitHub et y envoyer ce dossier. Les partitions sont exclues par `.gitignore`.
+2. Sur la page du dépôt : **Settings → Pages → Build and deployment**. Source : *Deploy from a branch*. Branche : `main`, dossier : `/docs`. Puis **Save**.
+3. Attendre une à deux minutes. L'adresse s'affiche en haut de la même page : `https://<votre-compte>.github.io/pupitre/`.
+
+Sans GitHub : déposer le dossier `docs` sur <https://app.netlify.com/drop>, qui donne aussi une adresse `https` gratuite (compte gratuit à créer pour la conserver).
+
+**Pourquoi les partitions ne sont pas en ligne :** le site est visible de tous, et *No Time For Caution* et *Stay* sont protégés par le droit d'auteur. On les ajoute directement sur la tablette, où elles restent.
+
+## 2. L'installer sur la tablette
+
+1. Ouvrir l'adresse dans **Chrome** (pas Samsung Internet).
+2. Toucher **Installer sur la tablette**, ou le menu ⋮ → **Ajouter à l'écran d'accueil → Installer**.
+3. Lancer l'icône **Pupitre** une fois avec Internet. Quand les Réglages affichent « Prêt à fonctionner sans Internet », l'avion ou l'église sans réseau ne posent plus de problème.
+
+## 3. Ajouter les partitions
+
+1. Copier les fichiers du dossier `scores` vers les **Téléchargements** de la tablette : câble USB, Quick Share ou Google Drive.
+2. Dans Pupitre : **Ajouter des partitions**, puis sélectionner tous les fichiers d'un coup (appui long sur le premier).
+
+Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. Désinstaller l'application ou effacer les données de Chrome supprime aussi les partitions ajoutées : gardez les fichiers d'origine.
+
+## 4. S'en servir
+
+**Mode Tempo (la partition mène)** : toucher la mesure de départ, régler le tempo, **Jouer**. Après le décompte, le curseur avance ; la page tourne un temps avant la fin (réglable de 0 à 4). Le tempo se change pendant le jeu.
+
+**Mode Écoute (la partition écoute)** : toucher la mesure de départ, **Écouter**, autoriser le micro la première fois, puis jouer.
+- La barre verte est le niveau du micro, le trait blanc le seuil. En jouant, le vert doit dépasser le trait. Sinon, augmenter la sensibilité.
+- Le curseur devient jaune quand le suivi hésite. Toucher la bonne mesure le recale tout de suite.
+- Le tempo choisi en mode Tempo sert de point de départ : le régler près de votre vitesse réelle aide les premières mesures.
+
+**Réglages utiles** : *Demi-page* montre le haut de la page suivante pendant qu'on joue le bas de la page en cours. *Papier nuit* évite d'éclairer toute la tribune.
+
+## 5. Pour modifier l'application
+
+```
+npm install          outils de test (une fois)
+npm start            essai sur ce PC : http://localhost:8123
+npm test             tous les tests automatiques (environ 1 min 30)
+npm run test:orgue   suivi vérifié avec les tuyaux d'Oloron (échantillons de ce PC)
+npm run build        à lancer avant chaque nouvelle mise en ligne
+```
+
+`docs/` est l'application publiée. `docs/js/core/` contient la lecture du MusicXML, l'horloge du mode Tempo et le suivi du mode Écoute.
+
+Gravure musicale : [Verovio](https://www.verovio.org) 6.4.1, licence LGPL-3.0.
