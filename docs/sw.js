@@ -1,6 +1,6 @@
 // Généré par tools/build.mjs — ne pas modifier à la main.
 // Tout est mis en réserve à l'installation : ensuite l'application n'a plus besoin d'Internet.
-const CACHE = 'pupitre-bc8dd4dc5f23';
+const CACHE = 'pupitre-6b56c0576ec6';
 const FILES = [
  "./",
  "css/app.css",
@@ -9,7 +9,9 @@ const FILES = [
  "icons/icon.svg",
  "icons/maskable-512.png",
  "index.html",
+ "js/annotate.js",
  "js/app.js",
+ "js/core/anchor.js",
  "js/core/display.js",
  "js/core/features.js",
  "js/core/fft.js",
@@ -18,6 +20,7 @@ const FILES = [
  "js/core/nuances.js",
  "js/core/pipes.js",
  "js/core/playlist.js",
+ "js/core/project.js",
  "js/core/reference.js",
  "js/core/score.js",
  "js/core/timeline.js",

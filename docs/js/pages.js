@@ -66,7 +66,7 @@ export class Pages {
           const ps = [...st.children].filter((c) => c.tagName === 'path').map((c) => rel(c.getBoundingClientRect()));
           return ps.length ? { x0: Math.min(...ps.map((p) => p.x0)), x1: Math.max(...ps.map((p) => p.x1)), y0: Math.min(...ps.map((p) => p.y0)), y1: Math.max(...ps.map((p) => p.y1)) } : rel(st.getBoundingClientRect());
         });
-        const r = { x0: Math.min(...staves.map((a) => a.x0)), x1: Math.max(...staves.map((a) => a.x1)), y0: staves[0].y0, y1: staves[staves.length - 1].y1, sys: systems.length, points: [] };
+        const r = { x0: Math.min(...staves.map((a) => a.x0)), x1: Math.max(...staves.map((a) => a.x1)), y0: staves[0].y0, y1: staves[staves.length - 1].y1, sys: systems.length, points: [], staves };
         const at = new Map();
         for (const n of m.querySelectorAll('g.note, g.rest, g.mRest')) {
           const q = this.score.noteQ[+/^n(\d+)$/.exec(n.id)?.[1]];
@@ -94,6 +94,7 @@ export class Pages {
       systems.push(s);
     }
     this.geo[i] = { measures, systems };
+    this.onMount?.(i);
     return el;
   }
 
@@ -217,7 +218,7 @@ export class Pages {
 
   #gestures() {
     let p = null;
-    this.root.addEventListener('pointerdown', (e) => { if (e.isPrimary) p = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+    this.root.addEventListener('pointerdown', (e) => { if (e.isPrimary && !this.locked) p = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });
     this.root.addEventListener('pointercancel', () => { p = null; });
     this.root.addEventListener('pointerup', (e) => {
       if (!p || !e.isPrimary) return;

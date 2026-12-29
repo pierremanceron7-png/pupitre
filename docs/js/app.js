@@ -5,6 +5,8 @@ import { readScoreFile, niceTitle } from './core/files.js';
 import { Pages, SIZES } from './pages.js';
 import { Listener } from './listen.js';
 import { Player } from './player.js';
+import { Annotator, ENCRES } from './annotate.js';
+import { isProject, packProject, unpackProject, fileName } from './core/project.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,8 +31,9 @@ async function loadLibrary() {
     const r = await fetch('scores/index.json');
     if (r.ok) bundled = (await r.json()).map((p) => ({ ...p, url: `scores/${encodeURIComponent(p.file)}` }));
   } catch { /* version publiée sans partitions, ou hors ligne */ }
-  const names = new Set(mine.map((p) => p.file));
+  const names = new Set(mine.map((p) => p.file)), annotes = new Map((await store.allProjects().catch(() => [])).map((p) => [p.id, p.items?.length ?? 0]));
   library = [...mine, ...bundled.filter((p) => !names.has(p.file))].sort((a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true }));
+  for (const p of library) p.annotations = annotes.get(p.id) ?? 0;
   drawLibrary();
 }
 
@@ -40,7 +43,7 @@ function drawLibrary(message = '') {
     const li = document.createElement('li');
     const open = document.createElement('button'); open.className = 'open';
     const b = document.createElement('b'); b.textContent = p.title;
-    const s = document.createElement('span'); s.textContent = [p.composer, `${p.measures} mesures`, mmss(p.seconds)].filter(Boolean).join(' · ');
+    const s = document.createElement('span'); s.textContent = [p.composer, `${p.measures} mesures`, mmss(p.seconds), p.annotations && `${p.annotations} annotation${p.annotations > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
     open.append(b, s); open.onclick = () => openPiece(p); li.append(open);
     if (p.xml) {
       const m = document.createElement('button'); m.className = 'more'; m.textContent = '⋯'; m.setAttribute('aria-label', `Modifier ${p.title}`);
@@ -66,11 +69,18 @@ $('add').onclick = async () => {
 $('file').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files); };
 
 async function addFiles(files) {
-  const bad = []; let ok = 0;
+  const bad = [], projets = []; let ok = 0;
   for (const f of files) {
     $('lib-note').textContent = `Lecture de ${f.name}…`;
     try {
-      const xml = await readScoreFile(await f.arrayBuffer());
+      const buf = await f.arrayBuffer();
+      if (isProject(new Uint8Array(buf))) {   // projet enregistré : toujours ajouté à part, sans rien remplacer
+        const d = unpackProject(new TextDecoder().decode(buf)), id = crypto.randomUUID(), title = uniqueTitle(d.title);
+        const rec = describe(id, d.xml, f.name, { title, file: '', xml: d.xml });   // d'abord : refuse un fichier sans notes avant d'écrire quoi que ce soit
+        await store.saveProject({ ...d.projet, id }); await store.saveScore(rec);
+        library.push({ title }); projets.push(title); ok++; continue;
+      }
+      const xml = await readScoreFile(buf);
       const old = library.find((p) => p.file === f.name && p.xml);
       await store.saveScore(describe(old?.id ?? crypto.randomUUID(), xml, f.name, { file: f.name, xml }));
       ok++;
@@ -79,24 +89,41 @@ async function addFiles(files) {
   if (ok) navigator.storage?.persist?.();
   await loadLibrary();
   if (bad.length) drawLibrary(`${bad.length} fichier(s) non ajouté(s). ${bad.join(' — ')}`);
+  else if (projets.length) drawLibrary(`Projet ouvert : ${projets.join(', ')}`);
 }
 
-function pieceMenu(p) {
-  const d = $('piece-menu');
-  $('pm-title').textContent = p.title; $('pm-name').value = p.title;
+const uniqueTitle = (t) => { const pris = new Set(library.map((p) => p.title)); let k = t; for (let n = 2; pris.has(k); n++) k = `${t} (${n})`; return k; };
+
+/** Fenêtre du projet : titre, copie, fichier, suppression. `ici` : le morceau est ouvert sur le pupitre. */
+function pieceMenu(p, ici = false) {
+  const d = $('piece-menu'), dire = (m) => (ici ? banner(m, 6000) : drawLibrary(m)), sup = $('pm-delete');
+  $('pm-title').textContent = p.title; $('pm-name').value = p.title; $('pm-save').hidden = $('pm-save').disabled = !p.xml;
+  sup.hidden = ici || !p.xml; sup.textContent = 'Supprimer'; sup.onclick = () => { if (sup.dataset.sur) d.close('delete'); else { sup.dataset.sur = 1; sup.textContent = p.annotations ? 'Toucher encore : partition et annotations effacées' : 'Toucher encore pour supprimer'; } }; delete sup.dataset.sur;
   d.returnValue = '';
   d.onclose = async () => {
-    if (d.returnValue === 'delete') await store.deleteScore(p.id);
-    else if (d.returnValue === 'save' && $('pm-name').value.trim()) await store.saveScore({ ...p, title: $('pm-name').value.trim() });
-    else return;
-    loadLibrary();
+    const nom = $('pm-name').value.trim(), choix = d.returnValue;
+    try {
+      if (choix === 'delete') { await store.deleteScore(p.id); await loadLibrary(); return; }
+      if (choix === 'save') { if (nom && nom !== p.title) { p.title = nom; const { annotations, ...rec } = p; delete rec.source; await store.saveScore(rec); if (ici) document.title = `${nom} – Pupitre`; else await loadLibrary(); } return; }
+      if (choix !== 'copy' && choix !== 'export') return;
+      const xml = p.xml ?? p.source ?? (await (await fetch(p.url)).text()), pr = ici ? projet : (await store.loadProject(p.id)) ?? { items: [], bpm: set.tempos[p.id] };
+      if (choix === 'export') {
+        const a = document.createElement('a'), url = URL.createObjectURL(new Blob([packProject(nom || p.title, xml, pr)], { type: 'application/octet-stream' }));
+        a.href = url; a.download = fileName(nom || p.title); a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        dire(`Projet enregistré dans les téléchargements : ${a.download}`);
+      } else {
+        const id = crypto.randomUUID(), title = uniqueTitle(nom && nom !== p.title ? nom : `${p.title} – copie`);
+        await store.saveProject({ ...pr, id }); await store.saveScore(describe(id, xml, title, { title, file: '', xml }));
+        if (!ici) await loadLibrary(); dire(`Copie enregistrée : ${title}`);
+      }
+    } catch (e) { dire(`Enregistrement impossible : ${e.message}`); }
   };
   d.showModal();
 }
 
 /* ---------- Pupitre ---------- */
 
-let piece = null, score = null, transport = null, listener = null, player = null, startMi = 0, browseUntil = 0, bannerTimer = 0;
+let piece = null, score = null, transport = null, listener = null, player = null, startMi = 0, browseUntil = 0, bannerTimer = 0, projet = { items: [] }, editing = false;
 const pages = new Pages($('pages'), {
   onMeasure: pickMeasure,
   onSwipe: (dir) => { pages.show(pages.shown + dir); browseUntil = performance.now() + 6000; },
@@ -104,8 +131,15 @@ const pages = new Pages($('pages'), {
     if (s === 'loading') banner('Gravure de la partition…');
     else if (s === 'ready') { banner(''); $('play').disabled = false; pages.setStart(startMi); refresh(); }
     else if (s === 'error') banner(`Partition illisible : ${msg}`);
+    if (editing) drawTools();
   },
 });
+
+/** Retient annotations et réglages du morceau, aussitôt enregistrés sur la tablette. */
+function remember(patch) {
+  Object.assign(projet, patch); if (projet.bloque) return;
+  store.saveProject(projet).catch((e) => banner(`Annotations non enregistrées : ${e.message}`, 12000));
+}
 
 const running = () => set.mode === 'tempo' ? ['run', 'count'].includes(transport?.state) : set.mode === 'lecture' ? !!(player?.active || player?.loading) : !!listener?.active;
 
@@ -118,11 +152,15 @@ function banner(text, ms = 0) {
 async function openPiece(p) {
   try {
     const xml = p.xml ?? await (await fetch(p.url)).text();
-    piece = p; piece.source = xml; score = parseScore(xml);
+    const sc = parseScore(xml);
+    // Projet illisible : on montre la partition, mais on n'écrit rien par-dessus.
+    projet = await store.loadProject(p.id).catch(() => ({ bloque: true })) ?? {}; projet = { ...projet, id: p.id, items: projet.items ?? [] };
+    piece = p; piece.source = xml; score = sc;
   } catch (e) { drawLibrary(`Impossible d'ouvrir ${p.title} : ${e.message}`); return; }
+  if (projet.jeux) set.jeux = projet.jeux; if (projet.fermata) set.fermata = projet.fermata;
   transport = new Transport(score, buildTimeline(score, { fermata: FERMATA[set.fermata] }));
   transport.countMeasures = set.count;
-  if (set.tempos[p.id]) transport.setBpm(set.tempos[p.id]);
+  if (projet.bpm ?? set.tempos[p.id]) transport.setBpm(projet.bpm ?? set.tempos[p.id]);
   listener = new Listener(score, { onUpdate: onHeard, onError: (m) => { stop(); banner(m, 12000); } });
   player = new Player(score, { onEnd: () => { transport.goto(score.lengthQ); transport.state = 'end'; startMi = 0; refresh(); }, onError: (m) => { stop(); banner(m, 12000); } });
   if (set.mode === 'lecture') set.mode = 'tempo';   // jamais de son par surprise à l'ouverture d'un morceau
@@ -131,16 +169,19 @@ async function openPiece(p) {
   document.title = `${p.title} – Pupitre`;
   history.pushState({ stand: true }, '');
   keepAwake(true); refresh();
+  annot.load(projet.items);
   engrave();
+  if (projet.bloque) setTimeout(() => banner("Les annotations de ce morceau n'ont pas pu être relues : elles ne seront pas modifiées.", 9000), 1500);
   if (score.repeats) setTimeout(() => banner('Cette partition contient des reprises : elles ne sont pas rejouées automatiquement.', 8000), 1500);
 }
 
 function closePiece() {
+  if (editing) edit(false);
   stop(); keepAwake(false);
   listener?.dispose(); listener = null; player?.dispose(); player = null; transport = null; piece = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('stand').hidden = true; $('library').hidden = false; document.title = 'Pupitre';
-  drawLibrary();
+  drawLibrary(); loadLibrary();
 }
 
 function engrave() { pages.half = set.half; pages.load(piece.source, score, { size: set.size, firstMeasure: running() || transport.state === 'pause' ? transport.measure : startMi }); }
@@ -158,7 +199,7 @@ function pickMeasure(mi) {
 }
 
 async function play() {
-  if (!transport || $('play').disabled) return;
+  if (!transport || editing || $('play').disabled) return;
   if (running()) { pause(); return; }
   browseUntil = 0; banner('');
   if (transport.state === 'end') transport.gotoMeasure(startMi);
@@ -195,7 +236,7 @@ function backOne() {
 }
 
 function changeBpm(d) {
-  transport.setBpm(transport.bpm + d); set.tempos[piece.id] = transport.bpm; player?.setRatio(transport.ratio); save(); refresh();
+  transport.setBpm(transport.bpm + d); set.tempos[piece.id] = transport.bpm; remember({ bpm: transport.bpm }); player?.setRatio(transport.ratio); save(); refresh();
 }
 
 function setMode(mode) {
@@ -205,6 +246,33 @@ function setMode(mode) {
   if (transport) transport.state = 'stop';
   refresh();
 }
+
+/* ---------- Annotations ---------- */
+
+const annot = new Annotator(pages, {
+  onChange: (items) => { if (!projet.items.length) navigator.storage?.persist?.(); remember({ items }); drawTools(); },
+  onText: (cible) => {
+    const d = $('note-dlg'); $('note-text').value = cible.item?.v ?? ''; $('note-del').hidden = !cible.item; d.returnValue = '';
+    d.onclose = () => { if (d.returnValue === 'ok') annot.setText(cible, $('note-text').value); else if (d.returnValue === 'delete') annot.setText(cible, ''); };
+    d.showModal();
+  },
+});
+function edit(on) {
+  if (!transport || on === editing || (on && $('play').disabled)) return;
+  if (on) { if (running()) pause(); banner(''); browseUntil = 0; pages.hideCursor(); }
+  editing = on; annot.setOn(on); $('rail').hidden = on; $('tools').hidden = !on; $('stand').classList.toggle('dessin', on);
+  if (on) drawTools(); refresh();
+}
+function drawTools() {
+  for (const b of document.querySelectorAll('#tools [data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === annot.tool);
+  const inks = Object.entries(ENCRES[annot.tool] ?? {}); $('inks').hidden = !inks.length;
+  $('inks').replaceChildren(...inks.map(([nom, c]) => { const b = document.createElement('button'); b.setAttribute('aria-label', nom); b.setAttribute('aria-pressed', annot.ink[annot.tool] === nom); b.style.setProperty('--encre', c); b.onclick = () => { annot.ink[annot.tool] = nom; annot.last = null; drawTools(); }; return b; }));
+  $('undo').disabled = !annot.canUndo; $('page-prev').disabled = pages.shown <= 0; $('page-next').disabled = pages.shown >= pages.count - 1; $('page-no').textContent = `page ${pages.shown + 1} / ${pages.count}`;
+}
+for (const b of document.querySelectorAll('#tools [data-tool]')) b.onclick = () => { annot.tool = b.dataset.tool; annot.last = null; drawTools(); };
+$('annotate').onclick = () => edit(true); $('edit-done').onclick = () => edit(false); $('undo').onclick = () => annot.undo();
+$('page-prev').onclick = () => { pages.show(pages.shown - 1); drawTools(); }; $('page-next').onclick = () => { pages.show(pages.shown + 1); drawTools(); };
+$('chips').append(...['1', '2', '3', '4', '5', '∧', '∪', '’', '+', '–', 'rall.', 'cresc.', 'dim.'].map((v) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = v; b.setAttribute('aria-label', { '∧': 'pointe du pied', '∪': 'talon', '’': 'respiration' }[v] ?? v); b.onclick = () => { $('note-text').value = v; $('note-dlg').close('ok'); }; return b; }));
 
 /* ---------- Mode lecture ---------- */
 
@@ -256,7 +324,7 @@ function frame(now) {
   else if (set.mode === 'lecture') { if (player.active) transport.goto(heardQ(now)); }
   else if (listener?.active) transport.goto(listener.displayQ(now));
   if (transport.state !== before && transport.state === 'end') { startMi = 0; refresh(); }
-  if (pages.count && now > browseUntil && (running() || transport.state === 'end')) {
+  if (pages.count && !editing && now > browseUntil && (running() || transport.state === 'end')) {
     const mi = measureAt(score, Math.min(transport.q, score.lengthQ - 1e-3));
     pages.follow(transport.q, mi, set.ahead * beatLength(score.measures[mi]));
     pages.cursor.classList.toggle('unsure', set.mode === 'ecoute' && heard?.state !== 'suit');
@@ -312,8 +380,9 @@ for (const p of ['md', 'mg', 'ped']) $(`part-${p}`).onclick = () => togglePart(p
 $('play').onclick = play; $('prev-m').onclick = backOne;
 $('mode-tempo').onclick = () => setMode('tempo'); $('mode-ecoute').onclick = () => setMode('ecoute'); $('mode-lecture').onclick = () => setMode('lecture');
 $('back-lib').onclick = () => history.back();
-$('open-set').onclick = () => $('settings').showModal();
-addEventListener('popstate', () => { if (!$('stand').hidden) closePiece(); });
+$('open-set').onclick = () => { redraw.forEach((f) => f()); $('settings').showModal(); };
+$('open-project').onclick = () => { $('settings').close(); pieceMenu(piece, true); };
+addEventListener('popstate', () => { if ($('stand').hidden) return; if (editing) { edit(false); history.pushState({ stand: true }, ''); } else closePiece(); });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Pédale tourne-pages Bluetooth ou clavier, si vous en avez un.
@@ -326,6 +395,7 @@ addEventListener('keydown', (e) => {
 
 /* ---------- Réglages ---------- */
 
+const redraw = [];
 const CHOICES = {
   size: Object.keys(SIZES).map((s) => [s[0].toUpperCase() + s.slice(1), s]),
   turn: [['Page entière', false], ['Demi-page', true]],
@@ -345,11 +415,12 @@ for (const fs of document.querySelectorAll('fieldset[data-key]')) {
     b.onclick = () => { set[key] = value; save(); draw(); applySetting(key); };
     return b;
   }));
-  draw(); fs.append(box);
+  draw(); redraw.push(draw); fs.append(box);
 }
 function applySetting(key) {
   refresh();
   if (!transport) return;
+  if (key === 'jeux' || key === 'fermata') remember({ [key]: set[key] });
   if (key === 'size' || key === 'half') engrave();
   else if (key === 'fermata') { transport.setTimeline(buildTimeline(score, { fermata: FERMATA[set.fermata] })); if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }
   else if (key === 'jeux') { if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }

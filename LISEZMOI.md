@@ -25,7 +25,7 @@ Sans GitHub : déposer le dossier `docs` sur <https://app.netlify.com/drop>, qui
 1. Copier les fichiers du dossier `scores` vers les **Téléchargements** de la tablette : câble USB, Quick Share ou Google Drive.
 2. Dans Pupitre : **Ajouter des partitions**, puis sélectionner tous les fichiers d'un coup (appui long sur le premier). L'explorateur de fichiers s'ouvre : si les partitions ne sont pas visibles, toucher ☰ en haut à gauche, puis **Téléchargements**.
 
-Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. Désinstaller l'application ou effacer les données de Chrome supprime aussi les partitions ajoutées : gardez les fichiers d'origine.
+Le bouton ⋯ à côté d'un morceau permet de le renommer, d'en enregistrer une copie ou un fichier, ou de le supprimer. Désinstaller l'application ou effacer les données de Chrome supprime aussi les partitions ajoutées et leurs annotations : gardez les fichiers d'origine, et enregistrez dans un fichier les projets auxquels vous tenez.
 
 ## 4. S'en servir
 
@@ -41,6 +41,15 @@ Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. D
 - **Mains séparées** : les boutons **MG**, **MD** et **Pédale** allument ou éteignent chaque partie, même pendant la lecture. La portée d'une partie muette pâlit. Pratique pour jouer soi-même la partie éteinte.
 - Les jeux suivent les nuances et les registrations écrites dans la partition. Dans les réglages, *Jeux de l'orgue* impose Doux, Fonds ou Tutti.
 - Un morceau s'ouvre toujours en mode Tempo, pour ne jamais faire de bruit par surprise pendant un office.
+
+**Annoter** : à l'arrêt, toucher le **crayon** à côté du numéro de mesure.
+- **Crayon** et **Fluo** se dessinent au doigt ou au stylet, en quatre couleurs. **Texte** : toucher l'endroit voulu, puis choisir un doigté, un signe de pédale (∧ pointe, ∪ talon) ou écrire un mot. Un texte se déplace au doigt ; le toucher permet de le changer.
+- **Gomme** efface un trait entier, **Annuler** revient en arrière, les flèches changent de page, **Terminé** rend le pupitre.
+- Chaque annotation est accrochée à sa note : elle la suit si la taille ou l'orientation change. La partition elle-même n'est jamais modifiée.
+
+**Projets** : annotations, tempo, jeux et points d'orgue s'enregistrent tout seuls, morceau par morceau. Réglages, puis **Enregistrer le projet…** :
+- **Enregistrer une copie** crée un second projet dans la bibliothèque (par exemple une version par orgue).
+- **Enregistrer dans un fichier** met partition, annotations et réglages dans un fichier `.pupitre`, rangé dans les Téléchargements. **Ajouter des partitions** le rouvre, sur cette tablette ou une autre.
 
 **Réglages utiles** : *Demi-page* montre le haut de la page suivante pendant qu'on joue le bas de la page en cours. *Papier nuit* évite d'éclairer toute la tribune.
 

@@ -33,8 +33,8 @@ test('application', { concurrency: true }, async (t) => {
         await page.locator('#play').tap(); await attendre(7500); await page.locator('#play').tap(); const m = +(await mesure(page)); assert.ok(m >= 2, `mesure ${m}`); await attendre(1200); assert.equal(+(await mesure(page)), m);
         await page.locator('#prev-m').tap(); await mesureEst(page, m - 1);
         const av = await vus(page); await page.mouse.move(900, 400); await page.mouse.down(); await page.mouse.move(500, 410, { steps: 4 }); await page.mouse.up(); await attendre(250); const ap = await vus(page); assert.ok(ap[0] > av[0], 'le balayage tourne la page');
-        for (const [nom, ok] of [['Très grande', 'grande'], ['Petite', 'petite']]) { await page.locator('#open-set').tap(); await page.locator('.choice button', { hasText: new RegExp(`^${nom}$`) }).tap(); await page.locator('#settings .btn').tap(); await page.waitForFunction(() => document.querySelectorAll('.page.on g.measure').length > 0); await attendre(1500); await photo(page, `taille-${ok}`); }
-        await page.locator('#open-set').tap(); await page.locator('.choice button', { hasText: 'Nuit' }).tap(); await page.locator('#settings .btn').tap(); await attendre(300); await photo(page, 'nuit');
+        for (const [nom, ok] of [['Très grande', 'grande'], ['Petite', 'petite']]) { await page.locator('#open-set').tap(); await page.locator('.choice button', { hasText: new RegExp(`^${nom}$`) }).tap(); await page.locator('#settings .btn.primary').tap(); await page.waitForFunction(() => document.querySelectorAll('.page.on g.measure').length > 0); await attendre(1500); await photo(page, `taille-${ok}`); }
+        await page.locator('#open-set').tap(); await page.locator('.choice button', { hasText: 'Nuit' }).tap(); await page.locator('#settings .btn.primary').tap(); await attendre(300); await photo(page, 'nuit');
         await page.locator('#back-lib').tap(); await ouvrir(page, 'moyenne'); assert.equal(await page.locator('#bpm').textContent(), '61');
         assert.deepEqual(A.errors.filter((x) => !/Service Worker/.test(x)), []);
       } finally { await A.close(); }
