@@ -36,6 +36,12 @@ Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. D
 - Le curseur devient jaune quand le suivi hésite. Toucher la bonne mesure le recale tout de suite.
 - Le tempo choisi en mode Tempo sert de point de départ : le régler près de votre vitesse réelle aide les premières mesures.
 
+**Mode Lecture (l'application joue le morceau)** : toucher la mesure de départ, puis **Entendre**. L'orgue est calculé par la tablette : aucun enregistrement, aucun Internet.
+- Le curseur et les pages suivent. Toucher une autre mesure y fait sauter la lecture ; le tempo se change en direct.
+- **Mains séparées** : les boutons **MG**, **MD** et **Pédale** allument ou éteignent chaque partie, même pendant la lecture. La portée d'une partie muette pâlit. Pratique pour jouer soi-même la partie éteinte.
+- Les jeux suivent les nuances et les registrations écrites dans la partition. Dans les réglages, *Jeux de l'orgue* impose Doux, Fonds ou Tutti.
+- Un morceau s'ouvre toujours en mode Tempo, pour ne jamais faire de bruit par surprise pendant un office.
+
 **Réglages utiles** : *Demi-page* montre le haut de la page suivante pendant qu'on joue le bas de la page en cours. *Papier nuit* évite d'éclairer toute la tribune.
 
 ## 5. Pour modifier l'application
@@ -43,11 +49,11 @@ Le bouton ⋯ à côté d'un morceau permet de le renommer ou de le supprimer. D
 ```
 npm install          outils de test (une fois)
 npm start            essai sur ce PC : http://localhost:8123
-npm test             tous les tests automatiques (environ 1 min 30)
+npm test             tous les tests automatiques (environ 2 min)
 npm run test:orgue   suivi vérifié avec les tuyaux d'Oloron (échantillons de ce PC)
 npm run build        à lancer avant chaque nouvelle mise en ligne
 ```
 
-`docs/` est l'application publiée. `docs/js/core/` contient la lecture du MusicXML, l'horloge du mode Tempo et le suivi du mode Écoute.
+`docs/` est l'application publiée. `docs/js/core/` contient la lecture du MusicXML, l'horloge du mode Tempo et le suivi du mode Écoute, et l'orgue calculé du mode Lecture (`pipes.js`, `nuances.js`, `playlist.js`).
 
 Gravure musicale : [Verovio](https://www.verovio.org) 6.4.1, licence LGPL-3.0.

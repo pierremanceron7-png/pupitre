@@ -69,13 +69,22 @@ h2 { font-size: 22px; font-weight: 500; }
 .rail-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .small { height: 52px; display: grid; place-items: center; }
 .seg { display: grid; gap: 2px; background: var(--ebony-3); border-radius: 12px; padding: 3px; }
-#rail .seg button { height: 46px; font-size: 17px; background: none; border-radius: 10px; color: var(--ivory-dim); }
+#rail .seg button { height: 44px; font-size: 17px; background: none; border-radius: 10px; color: var(--ivory-dim); }
+#rail #mode-lecture { display: flex; align-items: center; justify-content: center; gap: 5px; }
+#rail #mode-lecture svg { width: 20px; height: 20px; flex: none; }
 #rail .seg button[aria-pressed=true] { background: var(--ivory); color: var(--ebony); font-weight: 500; }
+#parts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#rail #parts button { height: 48px; font-size: 16px; font-weight: 500; background: none; color: var(--ivory-dim); box-shadow: inset 0 0 0 2px var(--line); text-decoration: line-through; }
+#rail #parts button[aria-pressed=true] { background: var(--brass); color: var(--ebony); box-shadow: none; text-decoration: none; }
+#part-ped { grid-column: 1 / -1; }
+/* Partie muette : sa portée pâlit, les autres restent nettes. */
+.sans-md .measure > .staff:nth-child(1 of .staff), .sans-ped .measure > .staff:nth-child(n + 3 of .staff):nth-last-child(1 of .staff) { opacity: .28; }
+.sans-mg .measure > .staff:nth-child(n + 2 of .staff):nth-last-child(n + 2 of .staff), .sans-mg .measure > .staff:nth-child(2 of .staff):nth-last-child(1 of .staff) { opacity: .28; }
 #where { text-align: center; line-height: 1; padding: 4px 0; }
 #where span, .value span { font-size: 13px; color: var(--ivory-dim); }
 #where b { display: block; font-size: 42px; font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 2px; }
 #tempo-box { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
-.step { flex: 1; min-height: 56px; max-height: 92px; font-size: 34px; line-height: 1; }
+.step { flex: 1; min-height: 50px; max-height: 92px; font-size: 34px; line-height: 1; }
 .value { text-align: center; padding: 4px 0; }
 .value b { display: block; font-size: 30px; font-weight: 500; line-height: 1.05; font-variant-numeric: tabular-nums; }
 #mic-box { flex: 1; min-height: 0; display: flex; gap: 8px; }
@@ -114,15 +123,16 @@ legend { font-size: 15px; color: var(--ivory-dim); margin-bottom: 8px; padding: 
   #rail { gap: 6px; padding: 6px; }
   #rail #play { height: 100px; } #rail #play svg { width: 40px; height: 40px; }
   #rail .wide { height: 58px; } #where b { font-size: 34px; } .step { min-height: 46px; }
-  .small { height: 44px; } #rail .seg button { height: 40px; }
+  .small { height: 44px; } #rail .seg button { height: 40px; } #rail #parts button { height: 40px; }
 }
 /* Tablette debout : la barre passe en bas */
 @media (orientation: portrait) {
   #stand, #stand.left { flex-direction: column; }
   #rail { width: 100%; flex-direction: row; align-items: stretch; height: 132px; }
   .rail-row { grid-template-columns: 1fr; width: 60px; } .small { height: auto; }
-  .seg { width: 96px; } #rail .seg button { height: auto; }
+  .seg { width: 104px; } #rail .seg button { height: auto; font-size: 16px; }
   #where { align-self: center; width: 76px; }
+  #parts { width: 112px; } #rail #parts button { height: auto; }
   #tempo-box, .mic-side { flex-direction: row-reverse; align-items: center; } .step { align-self: stretch; max-height: none; }
   #rail .wide, #rail #play { height: auto; flex: 1; }
 }

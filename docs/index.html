@@ -44,9 +44,16 @@
     <div class="seg" role="group" aria-label="Mode de suivi">
       <button id="mode-tempo" aria-pressed="true">Tempo</button>
       <button id="mode-ecoute" aria-pressed="false">Écoute</button>
+      <button id="mode-lecture" aria-pressed="false" aria-label="Lecture : l'application joue le morceau"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>Lecture</button>
     </div>
 
     <div id="where"><span>mesure</span><b id="m-now">1</b></div>
+
+    <div id="parts" role="group" aria-label="Parties à entendre" hidden>
+      <button id="part-mg" aria-pressed="true" aria-label="Main gauche">MG</button>
+      <button id="part-md" aria-pressed="true" aria-label="Main droite">MD</button>
+      <button id="part-ped" aria-pressed="true">Pédale</button>
+    </div>
 
     <div id="tempo-box">
       <button id="faster" class="step" aria-label="Plus vite">+</button>
@@ -75,8 +82,9 @@
       <fieldset data-key="size"><legend>Taille de la partition</legend></fieldset>
       <fieldset data-key="turn"><legend>Tourne de page</legend></fieldset>
       <fieldset data-key="ahead"><legend>Avance de la tourne, en temps</legend></fieldset>
-      <fieldset data-key="fermata"><legend>Points d'orgue (mode Tempo)</legend></fieldset>
+      <fieldset data-key="fermata"><legend>Points d'orgue (modes Tempo et Lecture)</legend></fieldset>
       <fieldset data-key="count"><legend>Décompte (mode Tempo)</legend></fieldset>
+      <fieldset data-key="jeux"><legend>Jeux de l'orgue (mode Lecture)</legend></fieldset>
       <fieldset data-key="paper"><legend>Papier</legend></fieldset>
       <fieldset data-key="side"><legend>Commandes</legend></fieldset>
     </div>

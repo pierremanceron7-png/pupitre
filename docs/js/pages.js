@@ -38,7 +38,8 @@ export class Pages {
     else if (d.type === 'error') this.onState('error', d.message);
     else if (d.type === 'page') {
       this.svgs[d.index] = d.svg;
-      for (const m of d.svg.matchAll(/id="m(\d+)"/g)) this.pageOf[+m[1]] = d.index;
+      // Verovio donne à d'autres éléments des identifiants tirés au hasard, parfois « m » suivi de chiffres : on les écarte.
+      for (const m of d.svg.matchAll(/id="m(\d+)"/g)) if (+m[1] < this.score.measures.length) this.pageOf[+m[1]] = d.index;
       if (d.index === this.first) { this.show(d.index); this.onState('ready'); }
       else if (Math.abs(d.index - this.shown) <= 1) this.#mount(d.index);
     } else if (d.type === 'done') { this.complete = true; this.onState('complete'); }

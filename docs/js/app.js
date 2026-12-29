@@ -4,6 +4,7 @@ import { Transport } from './core/transport.js';
 import { readScoreFile, niceTitle } from './core/files.js';
 import { Pages, SIZES } from './pages.js';
 import { Listener } from './listen.js';
+import { Player } from './player.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -95,7 +96,7 @@ function pieceMenu(p) {
 
 /* ---------- Pupitre ---------- */
 
-let piece = null, score = null, transport = null, listener = null, startMi = 0, browseUntil = 0, bannerTimer = 0;
+let piece = null, score = null, transport = null, listener = null, player = null, startMi = 0, browseUntil = 0, bannerTimer = 0;
 const pages = new Pages($('pages'), {
   onMeasure: pickMeasure,
   onSwipe: (dir) => { pages.show(pages.shown + dir); browseUntil = performance.now() + 6000; },
@@ -106,7 +107,7 @@ const pages = new Pages($('pages'), {
   },
 });
 
-const running = () => set.mode === 'tempo' ? ['run', 'count'].includes(transport?.state) : !!listener?.active;
+const running = () => set.mode === 'tempo' ? ['run', 'count'].includes(transport?.state) : set.mode === 'lecture' ? !!(player?.active || player?.loading) : !!listener?.active;
 
 function banner(text, ms = 0) {
   clearTimeout(bannerTimer);
@@ -123,18 +124,20 @@ async function openPiece(p) {
   transport.countMeasures = set.count;
   if (set.tempos[p.id]) transport.setBpm(set.tempos[p.id]);
   listener = new Listener(score, { onUpdate: onHeard, onError: (m) => { stop(); banner(m, 12000); } });
-  startMi = 0;
+  player = new Player(score, { onEnd: () => { transport.goto(score.lengthQ); transport.state = 'end'; startMi = 0; refresh(); }, onError: (m) => { stop(); banner(m, 12000); } });
+  if (set.mode === 'lecture') set.mode = 'tempo';   // jamais de son par surprise à l'ouverture d'un morceau
+  startMi = 0; parties = {};
   $('library').hidden = true; $('stand').hidden = false; $('play').disabled = true;
   document.title = `${p.title} – Pupitre`;
   history.pushState({ stand: true }, '');
-  keepAwake(true);
+  keepAwake(true); refresh();
   engrave();
   if (score.repeats) setTimeout(() => banner('Cette partition contient des reprises : elles ne sont pas rejouées automatiquement.', 8000), 1500);
 }
 
 function closePiece() {
   stop(); keepAwake(false);
-  listener?.dispose(); listener = null; transport = null; piece = null;
+  listener?.dispose(); listener = null; player?.dispose(); player = null; transport = null; piece = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('stand').hidden = true; $('library').hidden = false; document.title = 'Pupitre';
   drawLibrary();
@@ -148,6 +151,7 @@ function pickMeasure(mi) {
   if (running()) {
     transport.gotoMeasure(mi);
     if (set.mode === 'ecoute') { listener.relocate(...span(mi)); banner(`Recalé à la mesure ${score.measures[mi].number}`, 1500); }
+    else if (set.mode === 'lecture') hearFrom();
     else if (transport.state === 'count') transport.start();
   } else { startMi = mi; if (transport.state === 'pause' || transport.state === 'end') transport.state = 'stop'; transport.gotoMeasure(mi); pages.setStart(mi); pages.hideCursor(); }
   refresh();
@@ -159,6 +163,7 @@ async function play() {
   browseUntil = 0; banner('');
   if (transport.state === 'end') transport.gotoMeasure(startMi);
   if (set.mode === 'tempo') transport.start();
+  else if (set.mode === 'lecture') hearFrom();
   else {
     transport.gotoMeasure(transport.measure);
     banner('Ouverture du micro…');
@@ -171,25 +176,26 @@ async function play() {
 }
 function pause() {
   if (set.mode === 'tempo') transport.pause();
+  else if (set.mode === 'lecture') { player.stop(); transport.state = 'pause'; }
   else { listener.stop(); transport.state = 'pause'; }
   startMi = transport.measure; pages.setStart(startMi); banner(''); refresh();
 }
-function stop() { if (transport) { listener?.stop(); if (transport.state !== 'end') transport.state = 'stop'; } refresh(); }
+function stop() { if (transport) { listener?.stop(); player?.stop(); if (transport.state !== 'end') transport.state = 'stop'; } refresh(); }
 
 function backOne() {
   if (!transport) return;
   browseUntil = 0;
-  if (set.mode === 'ecoute' && running()) {
+  if (set.mode !== 'tempo' && running()) {
     const m = score.measures[transport.measure];
     transport.gotoMeasure(transport.q - m.startQ > beatLength(m) ? transport.measure : transport.measure - 1);
-    listener.relocate(...span(transport.measure));
+    if (set.mode === 'lecture') hearFrom(); else listener.relocate(...span(transport.measure));
   } else transport.back();
   if (!running()) { startMi = transport.measure; pages.setStart(startMi); pages.show(pages.pageOfMeasure(startMi)); pages.hideCursor(); }
   refresh();
 }
 
 function changeBpm(d) {
-  transport.setBpm(transport.bpm + d); set.tempos[piece.id] = transport.bpm; save(); refresh();
+  transport.setBpm(transport.bpm + d); set.tempos[piece.id] = transport.bpm; player?.setRatio(transport.ratio); save(); refresh();
 }
 
 function setMode(mode) {
@@ -199,6 +205,27 @@ function setMode(mode) {
   if (transport) transport.state = 'stop';
   refresh();
 }
+
+/* ---------- Mode lecture ---------- */
+
+let parties = {};     // { md, mg, ped } : false = partie muette. Tout rejoue à l'ouverture d'un morceau.
+function togglePart(p) {
+  parties[p] = parties[p] === false; player?.setParts(parties);
+  if (['md', 'mg', 'ped'].every((x) => parties[x] === false || $(`part-${x}`).hidden)) banner('Aucune partie allumée : touchez MG, MD ou Pédale.', 3000); else if (player?.active) banner('');
+  refresh();
+}
+/** Fait entendre le morceau depuis le début de la mesure en cours. */
+async function hearFrom() {
+  transport.gotoMeasure(transport.measure); transport.state = 'stop';
+  if (player.active) { player.seek(transport.t); return; }
+  player.setPlaylist(transport.tl, set.jeux, parties);
+  const attente = setTimeout(() => player?.loading && banner('Préparation des sons…'), 250), ok = player.start(transport.t, transport.ratio);
+  refresh();
+  if (await ok) { banner(''); refresh(); }
+  clearTimeout(attente);
+}
+/** Position entendue. Pendant la préparation des sons, on attend sur place. */
+const heardQ = (now) => (player.active ? transport.tl.toQ(player.displayT(now)) : transport.q);
 
 /* ---------- Mode écoute ---------- */
 
@@ -226,6 +253,7 @@ function frame(now) {
   if (!transport || $('stand').hidden) return;
   const before = transport.state;
   if (set.mode === 'tempo') transport.tick(dt);
+  else if (set.mode === 'lecture') { if (player.active) transport.goto(heardQ(now)); }
   else if (listener?.active) transport.goto(listener.displayQ(now));
   if (transport.state !== before && transport.state === 'end') { startMi = 0; refresh(); }
   if (pages.count && now > browseUntil && (running() || transport.state === 'end')) {
@@ -251,16 +279,18 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 function refresh() {
-  const on = running(), eco = set.mode === 'ecoute';
+  const on = running(), eco = set.mode === 'ecoute', lec = set.mode === 'lecture';
   $('stand').classList.toggle('running', on);
   $('stand').classList.toggle('left', set.side === 'gauche');
   document.body.classList.toggle('creme', set.paper === 'crème'); document.body.classList.toggle('nuit', set.paper === 'nuit');
-  $('mode-tempo').setAttribute('aria-pressed', !eco); $('mode-ecoute').setAttribute('aria-pressed', eco);
+  $('mode-tempo').setAttribute('aria-pressed', !eco && !lec); $('mode-lecture').setAttribute('aria-pressed', lec); $('mode-ecoute').setAttribute('aria-pressed', eco);
+  $('parts').hidden = !lec || !score || score.staves < 2; $('part-ped').hidden = !score || score.staves < 3;
+  for (const p of ['md', 'mg', 'ped']) { const muet = parties[p] === false; $(`part-${p}`).setAttribute('aria-pressed', !muet); $('pages').classList.toggle(`sans-${p}`, lec && muet); }
   $('tempo-box').hidden = eco; $('mic-box').hidden = !eco;
   if (!on) { $('lvl').style.transform = 'scaleY(0)'; lastState = ''; heard = null; }
   $('sens').textContent = set.sensitivity;
   if (transport) $('bpm').textContent = transport.bpm;
-  const label = on ? 'Pause' : transport?.state === 'pause' ? 'Reprendre' : eco ? 'Écouter' : 'Jouer';
+  const label = on ? 'Pause' : transport?.state === 'pause' ? 'Reprendre' : eco ? 'Écouter' : lec ? 'Entendre' : 'Jouer';
   $('play-txt').textContent = label; $('play').setAttribute('aria-label', label);
 }
 
@@ -278,8 +308,9 @@ function repeat(btn, fn) {
 repeat($('faster'), () => changeBpm(1)); repeat($('slower'), () => changeBpm(-1));
 const sens = (d) => { set.sensitivity = Math.min(10, Math.max(1, set.sensitivity + d)); save(); listener?.setSensitivity(set.sensitivity); refresh(); };
 repeat($('sens-up'), () => sens(1)); repeat($('sens-down'), () => sens(-1));
+for (const p of ['md', 'mg', 'ped']) $(`part-${p}`).onclick = () => togglePart(p);
 $('play').onclick = play; $('prev-m').onclick = backOne;
-$('mode-tempo').onclick = () => setMode('tempo'); $('mode-ecoute').onclick = () => setMode('ecoute');
+$('mode-tempo').onclick = () => setMode('tempo'); $('mode-ecoute').onclick = () => setMode('ecoute'); $('mode-lecture').onclick = () => setMode('lecture');
 $('back-lib').onclick = () => history.back();
 $('open-set').onclick = () => $('settings').showModal();
 addEventListener('popstate', () => { if (!$('stand').hidden) closePiece(); });
@@ -302,6 +333,7 @@ const CHOICES = {
   fermata: [['Court', 'court'], ['Normal', 'normal'], ['Long', 'long']],
   count: [['Aucun', 0], ['1 mesure', 1], ['2 mesures', 2]],
   paper: [['Blanc', 'blanc'], ['Crème', 'crème'], ['Nuit', 'nuit']],
+  jeux: [['Automatique', 'auto'], ['Doux', 'doux'], ['Fonds', 'fonds'], ['Tutti', 'tutti']],
   side: [['À gauche', 'gauche'], ['À droite', 'droite']],
 };
 for (const fs of document.querySelectorAll('fieldset[data-key]')) {
@@ -319,7 +351,8 @@ function applySetting(key) {
   refresh();
   if (!transport) return;
   if (key === 'size' || key === 'half') engrave();
-  else if (key === 'fermata') transport.setTimeline(buildTimeline(score, { fermata: FERMATA[set.fermata] }));
+  else if (key === 'fermata') { transport.setTimeline(buildTimeline(score, { fermata: FERMATA[set.fermata] })); if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }
+  else if (key === 'jeux') { if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }
   else if (key === 'count') transport.countMeasures = set.count;
 }
 
@@ -332,7 +365,7 @@ async function keepAwake(on) {
   if ((lock && !lock.released) || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
   try { lock = await navigator.wakeLock.request('screen'); } catch { lock = null; /* batterie faible : Android refuse */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { last = performance.now(); if (wantLock) keepAwake(true); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && set.mode === 'lecture' && running()) pause(); if (document.visibilityState === 'visible') { last = performance.now(); if (wantLock) keepAwake(true); } });
 
 let resizeTimer = 0, size = '';
 new ResizeObserver(() => {

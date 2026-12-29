@@ -5,6 +5,14 @@
 import { parseXml } from './xml.js';
 
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const LETTRES = 'CDEFGAB', DIESES = 'FCGDAEB';
+/** Note voisine du dessus dans l'armure (pour jouer un trille). */
+function upperNeighbour(p, midi, fifths) {
+  const i = LETTRES.indexOf(p.textOf('step')), l = LETTRES[(i + 1) % 7], o = DIESES.indexOf(l);
+  const alter = fifths > 0 && o < fifths ? 1 : fifths < 0 && 6 - o < -fifths ? -1 : 0;
+  const base = STEP[l] + alter - STEP[LETTRES[i]] - Math.round(p.num('alter', 0));
+  return midi + (((base % 12) + 12) % 12 || 1);
+}
 const UNIT = { maxima: 32, long: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
 const UNIT_FR = { ronde: 4, blanche: 2, noire: 1, croche: 0.5, whole: 4, half: 2, quarter: 1, eighth: 0.5 };
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -33,11 +41,12 @@ export function parseScore(xmlText) {
   const raw = [];     // notes avec position relative à leur mesure
   const marks = [];   // tempos et textes
   const fermatas = [];
+  const nuances = []; // nuances, soufflets et textes : force du jeu en lecture sonore
   const placed = [];  // position de chaque <note> dans l'ordre du fichier : sert au curseur
   let repeats = false, staffBase = 0;
 
   parts.forEach((part) => {
-    let div = 1, beats = 4, beatType = 4, transpose = 0, staves = 1;
+    let div = 1, beats = 4, beatType = 4, transpose = 0, staves = 1, fifths = 0;
     part.all('measure').forEach((m, mi) => {
       let pos = 0, max = 0, last = 0;
       measures[mi].number ||= m.get('number') ?? String(mi + 1);
@@ -45,6 +54,7 @@ export function parseScore(xmlText) {
         if (e.tag === 'attributes') {
           div = e.num('divisions', div);
           staves = Math.max(staves, e.num('staves', 1));
+          fifths = e.num('key/fifths', fifths);
           const t = e.child('time');
           if (t && t.child('beats')) { beats = t.textOf('beats').split('+').reduce((a, b) => a + +b, 0); beatType = t.num('beat-type', 4); }
           const tr = e.child('transpose');
@@ -62,7 +72,10 @@ export function parseScore(xmlText) {
           if (p && !grace && !e.child('cue')) {
             const midi = 12 * (p.num('octave') + 1) + STEP[p.textOf('step')] + Math.round(p.num('alter', 0)) + transpose;
             const ties = e.all('tie').map((t) => t.get('type'));
-            raw.push({ mi, at: on, dur, midi, staff: staffBase + e.num('staff', 1) - 1, start: ties.includes('start'), stop: ties.includes('stop') });
+            const art = nota?.child('articulations'), r = { mi, at: on, dur, midi, staff: staffBase + e.num('staff', 1) - 1, start: ties.includes('start'), stop: ties.includes('stop') };
+            if (art && (art.child('staccato') || art.child('staccatissimo'))) r.staccato = true;
+            if (nota?.child('ornaments')?.child('trill-mark')) r.trill = upperNeighbour(p, midi, fifths);
+            raw.push(r);
           }
           if (!grace && !chord) { last = pos; pos += dur; }
         } else if (e.tag === 'direction' || e.tag === 'sound') {
@@ -75,6 +88,10 @@ export function parseScore(xmlText) {
             if (bpm === null && per && u) bpm = per * u * (mt.child('beat-unit-dot') ? 1.5 : 1);
           }
           const words = [...e.walk('words')].map((w) => w.text).join(' ');
+          const staff = staffBase + e.num('staff', 1) - 1;
+          for (const d of e.walk('dynamics')) if (d.children[0]) nuances.push({ mi, at, staff, kind: 'dyn', value: d.children[0].tag });
+          for (const w of e.walk('wedge')) nuances.push({ mi, at, staff, kind: 'wedge', value: w.get('type') });
+          if (words) nuances.push({ mi, at, staff, kind: 'words', value: words });
           for (const w of words ? readTempoWords(words) : []) {
             if (w.kind !== 'bpm') marks.push({ mi, at, kind: w.kind });
             else if (bpm === null) bpm = w.bpm;
@@ -106,6 +123,8 @@ export function parseScore(xmlText) {
     const prev = open.get(key);
     if (r.stop && prev && Math.abs(prev.offQ - onQ) < 1e-3) { prev.offQ = offQ; if (!r.start) open.delete(key); continue; }
     const n = { onQ, offQ, midi: r.midi, staff: r.staff };
+    if (r.staccato && !r.start) n.staccato = true;
+    if (r.trill) n.trill = r.trill;
     notes.push(n);
     if (r.start) open.set(key, n); else open.delete(key);
   }
@@ -122,7 +141,7 @@ export function parseScore(xmlText) {
   return {
     title: root.textOf('work/work-title') || root.textOf('movement-title') || '',
     composer: creator && !/^music21$/i.test(creator) ? creator : '',
-    measures, notes, noteQ, marks: mk, fermatas: fer, staves: staffBase, lengthQ: r6(q), repeats,
+    measures, notes, noteQ, marks: mk, nuances: nuances.map((x) => ({ q: abs(x), kind: x.kind, value: x.value, staff: x.staff })).sort((a, b) => a.q - b.q), fermatas: fer, staves: staffBase, lengthQ: r6(q), repeats,
   };
 }
 

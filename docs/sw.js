@@ -1,6 +1,6 @@
 // Généré par tools/build.mjs — ne pas modifier à la main.
 // Tout est mis en réserve à l'installation : ensuite l'application n'a plus besoin d'Internet.
-const CACHE = 'pupitre-a06f52914d8e';
+const CACHE = 'pupitre-bc8dd4dc5f23';
 const FILES = [
  "./",
  "css/app.css",
@@ -15,6 +15,9 @@ const FILES = [
  "js/core/fft.js",
  "js/core/files.js",
  "js/core/follower.js",
+ "js/core/nuances.js",
+ "js/core/pipes.js",
+ "js/core/playlist.js",
  "js/core/reference.js",
  "js/core/score.js",
  "js/core/timeline.js",
@@ -25,7 +28,9 @@ const FILES = [
  "js/listen-worker.js",
  "js/listen.js",
  "js/mic-worklet.js",
+ "js/organ-worker.js",
  "js/pages.js",
+ "js/player.js",
  "js/store.js",
  "manifest.webmanifest",
  "vendor/verovio/verovio-module.mjs",

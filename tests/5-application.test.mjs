@@ -68,6 +68,14 @@ test('application', { concurrency: true }, async (t) => {
         [choix] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.locator('#add').tap()]); const accept = (await page.locator('#file').getAttribute('accept')).split(','); assert.ok(accept.includes('application/octet-stream') && !accept.some((a) => /image|video|audio|\*/.test(a)));
       } finally { await A.close(); }
     }),
+    t.test('un identifiant tiré au hasard par la gravure ne bloque pas le suivi', async () => {
+      const A = await tablette(), { page, ctx } = A;
+      try {
+        await ctx.route('**/js/engrave-worker.js', async (r) => { const x = await r.fetch(), t = await x.text(); await r.fulfill({ response: x, body: `const vrai = self.postMessage.bind(self); self.postMessage = (d, ...a) => vrai(d.type === 'page' && d.index === 0 ? { ...d, svg: d.svg.replace('</svg>', '<g id="m4821937"></g></svg>') } : d, ...a);\n${t}` }); });
+        await page.reload(); await page.waitForSelector('#pieces .open'); await ouvrir(page, 'facile'); assert.ok(await page.evaluate(() => !!document.querySelector('.page.on #m4821937')), 'identifiant piégé présent');
+        await page.locator('#mode-lecture').tap(); await page.locator('#play').tap(); await mesureEst(page, 2).catch(() => {}); await attendre(500); assert.ok(await page.locator('.cursor').isVisible()); assert.deepEqual(A.errors.filter((x) => !/Service Worker/.test(x)), []);
+      } finally { await A.close(); }
+    }),
     t.test('installation, fonctionnement sans Internet, ajout de partitions', async () => {
       const A = await tablette({ sw: 'allow' }), { page, ctx } = A;
       try {
@@ -80,6 +88,8 @@ test('application', { concurrency: true }, async (t) => {
         await page.addInitScript(() => { WakeLock.prototype.request = async (type) => { window.__veille = type; return { released: false, release: async () => {} }; }; });
         await page.reload(); await page.waitForFunction(() => document.querySelector('#pieces .more')); await ouvrir(page, 'Stay');
         assert.equal(await page.evaluate(() => window.__veille), 'screen', "l'écran doit rester allumé dès l'ouverture d'un morceau");
+        // Lecture sonore, toujours sans serveur
+        await page.evaluate(() => { window.__n = 0; const f = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (w) { window.__n++; return f.call(this, w); }; }); await page.locator('#mode-lecture').tap(); await page.locator('#play').tap(); await page.waitForFunction(() => window.__n > 4 && +document.getElementById('m-now').textContent >= 2, null, { timeout: 15000 });
       } finally { await A.browser.close(); }
     }),
   ]);
