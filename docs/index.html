@@ -21,7 +21,7 @@
       <button id="install" class="btn" hidden>Installer sur la tablette</button>
       <button id="add" class="btn primary">Ajouter des partitions</button>
       <!-- « application/octet-stream » : sans lui, Android propose l'appareil photo au lieu des fichiers. -->
-      <input id="file" type="file" accept=".musicxml,.mxl,.xml,.pupitre,application/octet-stream" multiple hidden>
+      <input id="file" type="file" accept=".musicxml,.mxl,.xml,.pupitre,.pdf,application/pdf,application/octet-stream" multiple hidden>
     </div>
   </header>
   <p id="lib-note" class="hint" role="status"></p>
@@ -92,6 +92,7 @@
   <form method="dialog">
     <div class="dlg-head"><h2 id="set-title">Réglages</h2><span></span><button class="btn" type="button" id="open-project">Enregistrer le projet…</button><button class="btn primary" value="ok" autofocus>Fermer</button></div>
     <div class="opts">
+      <fieldset data-key="vue" hidden><legend>Affichage de ce morceau</legend></fieldset>
       <fieldset data-key="size"><legend>Taille de la partition</legend></fieldset>
       <fieldset data-key="turn"><legend>Tourne de page</legend></fieldset>
       <fieldset data-key="ahead"><legend>Avance de la tourne, en temps</legend></fieldset>
@@ -113,6 +114,7 @@
     <!-- « Renommer » vient en premier : c'est lui que déclenche la touche Entrée du clavier. -->
     <button class="btn primary" value="save" id="pm-save">Renommer</button>
     <div class="cards">
+      <button value="pdf" id="pm-pdf"><b></b><span></span></button>
       <button value="copy"><b>Enregistrer une copie</b><span>Un second projet dans la bibliothèque, avec les mêmes annotations. Changez le titre ci-dessus pour lui donner son nom.</span></button>
       <button value="export"><b>Enregistrer dans un fichier</b><span>Partition, annotations et réglages en un fichier : à garder en sauvegarde, ou à ouvrir sur un autre appareil avec « Ajouter des partitions ».</span></button>
     </div>

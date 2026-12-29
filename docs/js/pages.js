@@ -1,5 +1,9 @@
 // Affiche les pages gravées, place le curseur et tourne les pages.
 
+import { placesOf } from './core/link.js';
+
+/** PDF d'origine : part de la largeur d'écran à remplir avant d'accepter de couper une page en plusieurs vues. */
+const REMPLIR = { petite: 0, normale: 0.78, grande: 0.97, 'très grande': 0.97 };
 export const SIZES = { petite: 44, normale: 52, grande: 60, 'très grande': 70 };
 
 export class Pages {
@@ -14,6 +18,7 @@ export class Pages {
   }
 
   #reset() {
+    for (const t of this.taches ?? []) t.cancel(); this.taches = new Set(); this.pdf = null;
     this.svgs = []; this.geo = []; this.els = new Map(); this.pageOf = []; this.shown = -1; this.halfOn = false;
     this.root.replaceChildren();
     this.cursor = document.createElement('div'); this.cursor.className = 'cursor'; this.cursor.hidden = true;
@@ -23,13 +28,58 @@ export class Pages {
   }
 
   /** Grave la partition à la taille de l'écran ; firstMeasure = mesure à montrer en premier. */
-  load(xml, score, { size, firstMeasure = 0 }) {
+  load(xml, score, { size, firstMeasure = 0, pdf = null }) {
     this.#reset();
     this.xml = xml; this.score = score;
     this.w = Math.max(320, this.root.clientWidth); this.h = Math.max(320, this.root.clientHeight);
     this.want = firstMeasure; this.complete = false; this.count = 0;
+    if (pdf) { this.#loadPdf(pdf, size, firstMeasure); return; }
     this.worker.postMessage({ token: ++this.token, xml, width: this.w, height: this.h, scale: SIZES[size] ?? 52, firstMeasure });
     this.onState('loading');
+  }
+
+  /** Pages du PDF d'origine, entières si elles tiennent à l'écran, sinon coupées entre deux lignes de musique. */
+  async #loadPdf({ doc, link }, size, firstMeasure) {
+    const token = ++this.token, L = link.pages, M = 0.012 * link.w, x0 = Math.min(...L.map((p) => p.boite[0])) - M, x1 = Math.max(...L.map((p) => p.boite[2])) + M;
+    const plein = this.w / (x1 - x0), bords = (p) => [p.boite[1] - M, ...p.coupes, p.boite[3] + M];
+    // Répartit les lignes d'une page en k vues aussi égales que possible.
+    const partage = (p, k) => { const b = bords(p), n = p.sys.length; let best = null; const va = (i, r, pris) => { if (r === 1) { const v = [...pris, [i, n]], h = Math.max(...v.map(([a, z]) => b[z] - b[a])); if (!best || h < best.h - 1) best = { h, v }; return; } for (let j = i + 1; j <= n - r + 1; j++) va(j, r - 1, [...pris, [i, j]]); }; va(0, k, []); return best; };
+    const choix = (p, but) => { let r = null; for (let k = 1; k <= p.sys.length; k++) { r = partage(p, k); r.s = Math.min(plein, this.h / r.h); if (r.s >= but - 1e-6) break; } return r; };
+    const S = Math.min(...L.map((p) => choix(p, REMPLIR[size] * plein).s));
+    const vues = L.flatMap((p, i) => choix(p, S).v.map(([a, z]) => { const b = bords(p); return { page: i, a, z, y0: b[a], y1: b[z] }; }));
+    this.pdf = { doc, link, S, x0, x1, vues, q: placesOf(this.score) }; this.svgs = vues; this.count = vues.length;
+    link.mesures.forEach((m, i) => { this.pageOf[i] = m ? vues.findIndex((v) => v.page === m.p && m.s >= v.a && m.s < v.z) : this.pageOf[i - 1] ?? 0; });
+    this.first = this.pageOf[Math.min(firstMeasure, link.mesures.length - 1)] ?? 0;
+    this.show(this.first);
+    try { await this.els.get(this.first).pret; } catch (e) { if (token === this.token) this.onState('error', e.message); return; }
+    if (token !== this.token) return;
+    this.onState('ready'); this.complete = true; this.onState('complete');
+  }
+
+  #mountPdf(i) {
+    const { doc, link, S, x0, x1, vues, q } = this.pdf, v = vues[i], P = link.pages[v.page], el = document.createElement('div'), c = document.createElement('canvas');
+    const W = (x1 - x0) * S, H = (v.y1 - v.y0) * S, gx = (this.w - W) / 2, gy = Math.max(0, (this.h - H) / 2), X = (x) => gx + (x - x0) * S, Y = (y) => gy + (y - v.y0) * S;
+    const dpr = Math.min(3, window.devicePixelRatio || 1); el.className = 'page pdf'; c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    Object.assign(c.style, { left: `${gx}px`, top: `${gy}px`, width: `${W}px`, height: `${H}px` }); el.append(c);
+    const measures = new Map(), systems = [];
+    for (let s = v.a; s < v.z; s++) {
+      const T = P.sys[s].map(([a, b]) => ({ y0: Y(a), y1: Y(b) })), sys = { y0: T[0].y0, y1: T[T.length - 1].y1, first: Infinity };
+      link.mesures.forEach((m, k) => { if (!m || m.p !== v.page || m.s !== s) return; sys.first = Math.min(sys.first, k); measures.set(k, { x0: X(m.x0), x1: X(m.x1), y0: sys.y0, y1: sys.y1, sys: systems.length, points: m.pts.map((x, j) => [q[k][j], X(x)]), staves: T.map((t) => ({ ...t, x0: X(m.x0), x1: X(m.x1) })) }); });
+      // Voiles : pâlissent la portée d'une partie muette en mode Lecture.
+      T.forEach((t, k) => { const e = (t.y1 - t.y0) / 4, a = k ? (T[k - 1].y1 + t.y0) / 2 : t.y0 - 5 * e, b = k < T.length - 1 ? (t.y1 + T[k + 1].y0) / 2 : t.y1 + 5 * e, o = document.createElement('i'); o.className = `voile v-${k === 0 ? 'md' : T.length >= 3 && k === T.length - 1 ? 'ped' : 'mg'}`; Object.assign(o.style, { left: `${gx}px`, width: `${W}px`, top: `${a}px`, height: `${b - a}px` }); el.append(o); });
+      systems.push(sys);
+    }
+    this.geo[i] = { measures, systems };
+    const taches = this.taches;
+    el.pret = doc.getPage(P.n).then((p) => {
+      if (!el.isConnected) return null;
+      const k = (S * link.w * dpr) / p.getViewport({ scale: 1 }).width, t = p.render({ canvas: c, canvasContext: c.getContext('2d'), background: 'rgba(0,0,0,0)', viewport: p.getViewport({ scale: k, offsetX: -x0 * S * dpr, offsetY: -v.y0 * S * dpr }) });
+      taches.add(t); el.tache = t;
+      // Les lignes fines sortent en gris moyen : redessiner la page sur elle-même les renforce sans rien déplacer.
+      return t.promise.then(() => { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(c, 0, 0); }).finally(() => taches.delete(t));
+    });
+    el.pret.catch((e) => { if (e?.name !== 'RenderingCancelledException') this.onState('error', 'cette page du PDF ne se dessine pas'); });
+    return el;
   }
 
   #receive(d) {
@@ -48,6 +98,7 @@ export class Pages {
   /** Met la page dans le document (invisible) et relève la place des mesures et des notes. */
   #mount(i) {
     if (this.els.has(i) || !this.svgs[i]) return this.els.get(i);
+    if (this.pdf) { const el = this.#mountPdf(i); this.root.insertBefore(el, this.startMark); this.els.set(i, el); this.onMount?.(i); return el; }
     const el = document.createElement('div');
     el.className = 'page'; el.innerHTML = this.svgs[i];
     this.root.insertBefore(el, this.startMark);
@@ -108,7 +159,7 @@ export class Pages {
       if (old && animate) old.classList.add('leaving');
       el.classList.add('on');
       this.shown = i;
-      for (const [k, p] of this.els) if (Math.abs(k - i) > 1) { p.remove(); this.els.delete(k); }
+      for (const [k, p] of this.els) if (Math.abs(k - i) > 1) { p.tache?.cancel(); p.remove(); this.els.delete(k); }
       this.#mount(i + 1); this.#mount(i - 1);
     }
     this.#placeStart();

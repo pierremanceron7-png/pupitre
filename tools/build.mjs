@@ -7,7 +7,7 @@ const files = [], hash = crypto.createHash('sha256');
 (function walk(dir) {
   for (const f of fs.readdirSync(dir).sort()) {
     const p = path.join(dir, f);
-    if (/\.(musicxml|mxl)$/i.test(f)) throw new Error(`Partition trouvée dans docs/ : ${f}. Elle serait publiée sur Internet.`);
+    if (/\.(musicxml|mxl|pdf|pupitre)$/i.test(f)) throw new Error(`Partition trouvée dans docs/ : ${f}. Elle serait publiée sur Internet.`);
     if (fs.statSync(p).isDirectory()) walk(p);
     else if (!['sw.js', '.nojekyll'].includes(f)) { files.push(path.relative(DOCS, p).split(path.sep).map(encodeURIComponent).join('/')); hash.update(f).update(fs.readFileSync(p)); }
   }

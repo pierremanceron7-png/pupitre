@@ -2,9 +2,9 @@
 // Tout reste sur la tablette : rien n'est envoyé.
 
 const open = () => new Promise((ok, ko) => {
-  const r = indexedDB.open('pupitre', 2);
-  // Version 2 : le magasin des projets s'ajoute, les partitions déjà présentes ne bougent pas.
-  r.onupgradeneeded = () => { for (const nom of ['scores', 'projets']) if (!r.result.objectStoreNames.contains(nom)) r.result.createObjectStore(nom, { keyPath: 'id' }); };
+  const r = indexedDB.open('pupitre', 3);
+  // Version 2 : projets. Version 3 : PDF d'origine. Ce qui est déjà présent ne bouge pas.
+  r.onupgradeneeded = () => { for (const nom of ['scores', 'projets', 'pdfs']) if (!r.result.objectStoreNames.contains(nom)) r.result.createObjectStore(nom, { keyPath: 'id' }); };
   r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
 });
 const run = async (mode, fn, nom = 'scores') => {
@@ -18,7 +18,13 @@ const run = async (mode, fn, nom = 'scores') => {
 };
 export const allScores = () => run('readonly', (s) => s.getAll());
 export const saveScore = (rec) => run('readwrite', (s) => s.put(rec));
-export const deleteScore = async (id) => { await run('readwrite', (s) => s.delete(id)); await run('readwrite', (s) => s.delete(id), 'projets'); };
+export const deleteScore = async (id) => { await run('readwrite', (s) => s.delete(id)); await run('readwrite', (s) => s.delete(id), 'projets'); await deletePdf(id); };
+
+// PDF d'origine d'un morceau : { id, name, bytes, link: place de chaque mesure }.
+export const loadPdf = (id) => run('readonly', (s) => s.get(id), 'pdfs');
+export const savePdf = (rec) => run('readwrite', (s) => s.put(rec), 'pdfs');
+export const deletePdf = (id) => run('readwrite', (s) => s.delete(id), 'pdfs');
+export const pdfIds = () => run('readonly', (s) => s.getAllKeys(), 'pdfs');
 
 // Un projet = ce que le musicien ajoute à un morceau : { id, items: annotations, bpm, jeux, fermata }.
 export const allProjects = () => run('readonly', (s) => s.getAll(), 'projets');

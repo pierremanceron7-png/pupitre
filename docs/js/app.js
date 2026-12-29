@@ -7,6 +7,8 @@ import { Listener } from './listen.js';
 import { Player } from './player.js';
 import { Annotator, ENCRES } from './annotate.js';
 import { isProject, packProject, unpackProject, fileName } from './core/project.js';
+import { isPdf, openPdf, readPdf, linkFits } from './pdf.js';
+import { placesOf } from './core/link.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,8 +34,9 @@ async function loadLibrary() {
     if (r.ok) bundled = (await r.json()).map((p) => ({ ...p, url: `scores/${encodeURIComponent(p.file)}` }));
   } catch { /* version publiée sans partitions, ou hors ligne */ }
   const names = new Set(mine.map((p) => p.file)), annotes = new Map((await store.allProjects().catch(() => [])).map((p) => [p.id, p.items?.length ?? 0]));
+  const avecPdf = new Set(await store.pdfIds().catch(() => []));
   library = [...mine, ...bundled.filter((p) => !names.has(p.file))].sort((a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true }));
-  for (const p of library) p.annotations = annotes.get(p.id) ?? 0;
+  for (const p of library) { p.annotations = annotes.get(p.id) ?? 0; p.pdf = avecPdf.has(p.id); }
   drawLibrary();
 }
 
@@ -43,7 +46,7 @@ function drawLibrary(message = '') {
     const li = document.createElement('li');
     const open = document.createElement('button'); open.className = 'open';
     const b = document.createElement('b'); b.textContent = p.title;
-    const s = document.createElement('span'); s.textContent = [p.composer, `${p.measures} mesures`, mmss(p.seconds), p.annotations && `${p.annotations} annotation${p.annotations > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+    const s = document.createElement('span'); s.textContent = [p.composer, `${p.measures} mesures`, mmss(p.seconds), p.pdf && 'PDF d\'origine', p.annotations && `${p.annotations} annotation${p.annotations > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
     open.append(b, s); open.onclick = () => openPiece(p); li.append(open);
     if (p.xml) {
       const m = document.createElement('button'); m.className = 'more'; m.textContent = '⋯'; m.setAttribute('aria-label', `Modifier ${p.title}`);
@@ -56,7 +59,7 @@ function drawLibrary(message = '') {
 // Sur Android, showOpenFilePicker ouvre directement l'explorateur de fichiers. À défaut, on passe par le champ fichier.
 let directPicker = typeof window.showOpenFilePicker === 'function';
 $('add').onclick = async () => {
-  if (!directPicker) { $('file').click(); return; }
+  if (!directPicker) { surFichiers = addFiles; $('file').click(); return; }
   let handles;
   try { handles = await window.showOpenFilePicker({ multiple: true }); }
   catch (err) {
@@ -66,37 +69,74 @@ $('add').onclick = async () => {
   }
   addFiles(await Promise.all(handles.map((h) => h.getFile())));
 };
-$('file').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files); };
+let surFichiers = null;   // à qui remettre les fichiers choisis
+$('file').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; (surFichiers ?? addFiles)(files); surFichiers = null; };
 
 async function addFiles(files) {
-  const bad = [], projets = []; let ok = 0;
+  const bad = [], projets = [], pdfs = [], neufs = [], relies = []; let ok = 0;
   for (const f of files) {
     $('lib-note').textContent = `Lecture de ${f.name}…`;
     try {
       const buf = await f.arrayBuffer();
+      if (isPdf(new Uint8Array(buf))) { pdfs.push({ name: f.name, bytes: buf }); continue; }   // après les partitions, pour les y relier
       if (isProject(new Uint8Array(buf))) {   // projet enregistré : toujours ajouté à part, sans rien remplacer
         const d = unpackProject(new TextDecoder().decode(buf)), id = crypto.randomUUID(), title = uniqueTitle(d.title);
         const rec = describe(id, d.xml, f.name, { title, file: '', xml: d.xml });   // d'abord : refuse un fichier sans notes avant d'écrire quoi que ce soit
-        await store.saveProject({ ...d.projet, id }); await store.saveScore(rec);
+        await store.saveProject({ ...d.projet, id }); await store.saveScore(rec); if (d.pdf) await store.savePdf({ ...d.pdf, id });
         library.push({ title }); projets.push(title); ok++; continue;
       }
       const xml = await readScoreFile(buf);
       const old = library.find((p) => p.file === f.name && p.xml);
-      await store.saveScore(describe(old?.id ?? crypto.randomUUID(), xml, f.name, { file: f.name, xml }));
+      const id = old?.id ?? crypto.randomUUID(); await store.saveScore(describe(id, xml, f.name, { file: f.name, xml })); neufs.push(id);
       ok++;
     } catch (err) { bad.push(`${f.name} : ${err.message}`); }
+  }
+  for (const pdf of pdfs) {
+    try { await loadLibrary(); const r = await attachPdf(pdf, library, neufs, (t) => { $('lib-note').textContent = t; }); ok++; relies.push(r); }
+    catch (err) { bad.push(`${pdf.name} : ${err.message}`); }
   }
   if (ok) navigator.storage?.persist?.();
   await loadLibrary();
   if (bad.length) drawLibrary(`${bad.length} fichier(s) non ajouté(s). ${bad.join(' — ')}`);
+  else if (relies.length) drawLibrary(relies.join(' '));
   else if (projets.length) drawLibrary(`Projet ouvert : ${projets.join(', ')}`);
+}
+
+const xmlOf = async (p) => p.xml ?? p.source ?? (await (await fetch(p.url)).text());
+/** Relie un PDF au morceau de la liste dont il contient les notes. `seul` : morceau désigné par l'utilisateur, on est plus tolérant. */
+async function attachPdf({ name, bytes }, liste, neufs = [], dire = () => {}, seul = false) {
+  const lu = await readPdf(bytes, { onPage: (i, n) => dire(`Lecture du PDF : page ${i} sur ${n}…`) });
+  try {
+    let best = null; dire('Recherche du morceau dans le PDF…');
+    // Le morceau ajouté en même temps que le PDF passe d'abord ; sinon toute la bibliothèque est essayée.
+    for (const groupe of [liste.filter((p) => neufs.includes(p.id)), liste.filter((p) => !neufs.includes(p.id))]) {
+      for (const p of groupe) { const link = await lu.lier(parseScore(await xmlOf(p)), seul ? 0.45 : 0.6); if (link && (!best || link.note > best.link.note)) best = { p, link }; }
+      if (best) break;
+    }
+    if (!best) throw new Error(seul ? 'ce PDF ne contient pas les notes de ce morceau' : 'ce PDF ne correspond à aucun morceau de la bibliothèque. Ajoutez d\'abord son fichier MusicXML');
+    await store.savePdf({ id: best.p.id, name, bytes, link: best.link });
+    const { note, pages: L, mesures } = best.link, a = L[0].n, z = L[L.length - 1].n, absentes = mesures.filter((m) => !m).length;
+    return `PDF d'origine relié à « ${best.p.title} » (${a === z ? `page ${a}` : `pages ${a} à ${z}`}).${absentes ? ` ${absentes} mesures introuvables dans le PDF.` : ''}${note < 80 ? ` Attention : ${note} % des notes seulement sont les mêmes. L'écran montre le PDF, mais la lecture et l'écoute suivent le fichier MusicXML.` : ''}`;
+  } finally { lu.fermer(); }
+}
+/** Choix d'un PDF pour un morceau précis. */
+async function choosePdf(p, dire, apres) {
+  const suite = async ([f]) => {
+    if (!f) return;
+    try { const bytes = await f.arrayBuffer(); if (!isPdf(new Uint8Array(bytes))) throw new Error('ce fichier n\'est pas un PDF'); const m = await attachPdf({ name: f.name, bytes }, [p], [], dire, true); await apres(); dire(m); }
+    catch (e) { dire(`${f.name} : ${e.message}`); }
+  };
+  if (!directPicker) { surFichiers = suite; $('file').click(); return; }
+  try { const [h] = await window.showOpenFilePicker(); await suite([await h.getFile()]); }
+  catch (e) { if (e.name !== 'AbortError') { directPicker = false; dire('L\'explorateur de fichiers ne s\'est pas ouvert. Essayez encore une fois.'); } }
 }
 
 const uniqueTitle = (t) => { const pris = new Set(library.map((p) => p.title)); let k = t; for (let n = 2; pris.has(k); n++) k = `${t} (${n})`; return k; };
 
 /** Fenêtre du projet : titre, copie, fichier, suppression. `ici` : le morceau est ouvert sur le pupitre. */
 function pieceMenu(p, ici = false) {
-  const d = $('piece-menu'), dire = (m) => (ici ? banner(m, 6000) : drawLibrary(m)), sup = $('pm-delete');
+  const d = $('piece-menu'), dire = (m) => (ici ? banner(m, 9000) : drawLibrary(m)), sup = $('pm-delete'), a = ici ? !!origine : p.pdf;
+  $('pm-pdf').firstChild.textContent = a ? 'Retirer le PDF d\'origine' : 'Ajouter le PDF d\'origine'; $('pm-pdf').lastChild.textContent = a ? 'La partition sera de nouveau dessinée par Pupitre. Vos annotations restent.' : 'L\'écran montrera les vraies pages du PDF, à l\'identique. Le curseur, l\'écoute et la lecture continuent de marcher.';
   $('pm-title').textContent = p.title; $('pm-name').value = p.title; $('pm-save').hidden = $('pm-save').disabled = !p.xml;
   sup.hidden = ici || !p.xml; sup.textContent = 'Supprimer'; sup.onclick = () => { if (sup.dataset.sur) d.close('delete'); else { sup.dataset.sur = 1; sup.textContent = p.annotations ? 'Toucher encore : partition et annotations effacées' : 'Toucher encore pour supprimer'; } }; delete sup.dataset.sur;
   d.returnValue = '';
@@ -104,16 +144,21 @@ function pieceMenu(p, ici = false) {
     const nom = $('pm-name').value.trim(), choix = d.returnValue;
     try {
       if (choix === 'delete') { await store.deleteScore(p.id); await loadLibrary(); return; }
-      if (choix === 'save') { if (nom && nom !== p.title) { p.title = nom; const { annotations, ...rec } = p; delete rec.source; await store.saveScore(rec); if (ici) document.title = `${nom} – Pupitre`; else await loadLibrary(); } return; }
+      if (choix === 'save') { if (nom && nom !== p.title) { p.title = nom; const { annotations, ...rec } = p; delete rec.source; delete rec.pdf; await store.saveScore(rec); if (ici) document.title = `${nom} – Pupitre`; else await loadLibrary(); } return; }
+      if (choix === 'pdf') {
+        const apres = async () => { if (ici) { await openOrigin(p); refresh(); engrave(); } else await loadLibrary(); };
+        if (a) { await store.deletePdf(p.id); await apres(); dire('PDF retiré.'); } else await choosePdf(p, dire, apres);
+        return;
+      }
       if (choix !== 'copy' && choix !== 'export') return;
-      const xml = p.xml ?? p.source ?? (await (await fetch(p.url)).text()), pr = ici ? projet : (await store.loadProject(p.id)) ?? { items: [], bpm: set.tempos[p.id] };
+      const xml = await xmlOf(p), pdf = await store.loadPdf(p.id), pr = ici ? projet : (await store.loadProject(p.id)) ?? { items: [], bpm: set.tempos[p.id] };
       if (choix === 'export') {
-        const a = document.createElement('a'), url = URL.createObjectURL(new Blob([packProject(nom || p.title, xml, pr)], { type: 'application/octet-stream' }));
+        const a = document.createElement('a'), url = URL.createObjectURL(new Blob([packProject(nom || p.title, xml, pr, pdf)], { type: 'application/octet-stream' }));
         a.href = url; a.download = fileName(nom || p.title); a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
         dire(`Projet enregistré dans les téléchargements : ${a.download}`);
       } else {
         const id = crypto.randomUUID(), title = uniqueTitle(nom && nom !== p.title ? nom : `${p.title} – copie`);
-        await store.saveProject({ ...pr, id }); await store.saveScore(describe(id, xml, title, { title, file: '', xml }));
+        await store.saveProject({ ...pr, id }); await store.saveScore(describe(id, xml, title, { title, file: '', xml })); if (pdf) await store.savePdf({ ...pdf, id });
         if (!ici) await loadLibrary(); dire(`Copie enregistrée : ${title}`);
       }
     } catch (e) { dire(`Enregistrement impossible : ${e.message}`); }
@@ -123,12 +168,12 @@ function pieceMenu(p, ici = false) {
 
 /* ---------- Pupitre ---------- */
 
-let piece = null, score = null, transport = null, listener = null, player = null, startMi = 0, browseUntil = 0, bannerTimer = 0, projet = { items: [] }, editing = false;
+let piece = null, score = null, transport = null, listener = null, player = null, startMi = 0, browseUntil = 0, bannerTimer = 0, projet = { items: [] }, editing = false, origine = null;   // origine : PDF ouvert { doc, link }
 const pages = new Pages($('pages'), {
   onMeasure: pickMeasure,
   onSwipe: (dir) => { pages.show(pages.shown + dir); browseUntil = performance.now() + 6000; },
   onState: (s, msg) => {
-    if (s === 'loading') banner('Gravure de la partition…');
+    if (s === 'loading') banner(origine && set.vue !== 'gravure' ? 'Ouverture du PDF…' : 'Gravure de la partition…');
     else if (s === 'ready') { banner(''); $('play').disabled = false; pages.setStart(startMi); refresh(); }
     else if (s === 'error') banner(`Partition illisible : ${msg}`);
     if (editing) drawTools();
@@ -149,15 +194,24 @@ function banner(text, ms = 0) {
   if (text && ms) bannerTimer = setTimeout(() => { $('banner').hidden = true; }, ms);
 }
 
+/** Ouvre le PDF d'origine du morceau, s'il en a un et s'il va avec cette version de la partition. */
+async function openOrigin(p) {
+  const ancien = origine; origine = null; ancien?.doc.destroy?.();
+  const rec = await store.loadPdf(p.id).catch(() => null); if (!rec) return '';
+  if (!linkFits(rec.link, score, placesOf(score))) return 'Le fichier MusicXML a changé depuis l\'ajout du PDF : retirez puis ajoutez de nouveau le PDF d\'origine.';
+  try { origine = { doc: await openPdf(rec.bytes), link: rec.link }; return ''; } catch (e) { return `PDF d'origine : ${e.message}.`; }
+}
+
 async function openPiece(p) {
   try {
     const xml = p.xml ?? await (await fetch(p.url)).text();
     const sc = parseScore(xml);
     // Projet illisible : on montre la partition, mais on n'écrit rien par-dessus.
     projet = await store.loadProject(p.id).catch(() => ({ bloque: true })) ?? {}; projet = { ...projet, id: p.id, items: projet.items ?? [] };
-    piece = p; piece.source = xml; score = sc;
+    score = sc; const souci = await openOrigin(p); if (souci) setTimeout(() => banner(souci, 9000), 1500);
+    piece = p; piece.source = xml;
   } catch (e) { drawLibrary(`Impossible d'ouvrir ${p.title} : ${e.message}`); return; }
-  if (projet.jeux) set.jeux = projet.jeux; if (projet.fermata) set.fermata = projet.fermata;
+  set.vue = projet.vue ?? 'pdf'; if (projet.jeux) set.jeux = projet.jeux; if (projet.fermata) set.fermata = projet.fermata;
   transport = new Transport(score, buildTimeline(score, { fermata: FERMATA[set.fermata] }));
   transport.countMeasures = set.count;
   if (projet.bpm ?? set.tempos[p.id]) transport.setBpm(projet.bpm ?? set.tempos[p.id]);
@@ -178,13 +232,13 @@ async function openPiece(p) {
 function closePiece() {
   if (editing) edit(false);
   stop(); keepAwake(false);
-  listener?.dispose(); listener = null; player?.dispose(); player = null; transport = null; piece = null;
+  listener?.dispose(); listener = null; player?.dispose(); player = null; transport = null; piece = null; origine?.doc.destroy?.(); origine = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('stand').hidden = true; $('library').hidden = false; document.title = 'Pupitre';
   drawLibrary(); loadLibrary();
 }
 
-function engrave() { pages.half = set.half; pages.load(piece.source, score, { size: set.size, firstMeasure: running() || transport.state === 'pause' ? transport.measure : startMi }); }
+function engrave() { pages.half = set.half; pages.load(piece.source, score, { size: set.size, pdf: set.vue !== 'gravure' ? origine : null, firstMeasure: running() || transport.state === 'pause' ? transport.measure : startMi }); }
 
 const span = (mi) => { const m = score.measures[mi]; return [m.startQ, m.startQ + m.lenQ]; };
 function pickMeasure(mi) {
@@ -354,6 +408,7 @@ function refresh() {
   $('mode-tempo').setAttribute('aria-pressed', !eco && !lec); $('mode-lecture').setAttribute('aria-pressed', lec); $('mode-ecoute').setAttribute('aria-pressed', eco);
   $('parts').hidden = !lec || !score || score.staves < 2; $('part-ped').hidden = !score || score.staves < 3;
   for (const p of ['md', 'mg', 'ped']) { const muet = parties[p] === false; $(`part-${p}`).setAttribute('aria-pressed', !muet); $('pages').classList.toggle(`sans-${p}`, lec && muet); }
+  document.querySelector('[data-key=vue]').hidden = !origine;
   $('tempo-box').hidden = eco; $('mic-box').hidden = !eco;
   if (!on) { $('lvl').style.transform = 'scaleY(0)'; lastState = ''; heard = null; }
   $('sens').textContent = set.sensitivity;
@@ -397,6 +452,7 @@ addEventListener('keydown', (e) => {
 
 const redraw = [];
 const CHOICES = {
+  vue: [['PDF d\'origine', 'pdf'], ['Redessinée', 'gravure']],
   size: Object.keys(SIZES).map((s) => [s[0].toUpperCase() + s.slice(1), s]),
   turn: [['Page entière', false], ['Demi-page', true]],
   ahead: [0, 1, 2, 3, 4].map((n) => [String(n), n]),
@@ -420,8 +476,8 @@ for (const fs of document.querySelectorAll('fieldset[data-key]')) {
 function applySetting(key) {
   refresh();
   if (!transport) return;
-  if (key === 'jeux' || key === 'fermata') remember({ [key]: set[key] });
-  if (key === 'size' || key === 'half') engrave();
+  if (key === 'jeux' || key === 'fermata' || key === 'vue') remember({ [key]: set[key] });
+  if (key === 'size' || key === 'half' || key === 'vue') engrave();
   else if (key === 'fermata') { transport.setTimeline(buildTimeline(score, { fermata: FERMATA[set.fermata] })); if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }
   else if (key === 'jeux') { if (player.active) player.setPlaylist(transport.tl, set.jeux, parties); }
   else if (key === 'count') transport.countMeasures = set.count;

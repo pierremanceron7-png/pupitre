@@ -13,6 +13,8 @@ function upperNeighbour(p, midi, fifths) {
   const base = STEP[l] + alter - STEP[LETTRES[i]] - Math.round(p.num('alter', 0));
   return midi + (((base % 12) + 12) % 12 || 1);
 }
+/** Rang de la ligne du bas d'une portée, compté en degrés depuis do 0. */
+const basDePortee = (c) => { const s = c.textOf('sign'), l = c.num('line', s === 'F' ? 4 : s === 'C' ? 3 : 2); return { G: 32, F: 24, C: 28 }[s] + 7 * c.num('clef-octave-change', 0) - 2 * (l - 1) || 30; };
 const UNIT = { maxima: 32, long: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
 const UNIT_FR = { ronde: 4, blanche: 2, noire: 1, croche: 0.5, whole: 4, half: 2, quarter: 1, eighth: 0.5 };
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -46,6 +48,7 @@ export function parseScore(xmlText) {
   let repeats = false, staffBase = 0;
 
   parts.forEach((part) => {
+    const clefs = [];
     let div = 1, beats = 4, beatType = 4, transpose = 0, staves = 1, fifths = 0;
     part.all('measure').forEach((m, mi) => {
       let pos = 0, max = 0, last = 0;
@@ -57,6 +60,7 @@ export function parseScore(xmlText) {
           fifths = e.num('key/fifths', fifths);
           const t = e.child('time');
           if (t && t.child('beats')) { beats = t.textOf('beats').split('+').reduce((a, b) => a + +b, 0); beatType = t.num('beat-type', 4); }
+          for (const c of e.all('clef')) clefs[+(c.get('number') ?? 1)] = basDePortee(c);
           const tr = e.child('transpose');
           if (tr) transpose = tr.num('chromatic', 0) + 12 * tr.num('octave-change', 0);
         } else if (e.tag === 'backup') pos -= e.num('duration', 0) / div;
@@ -65,7 +69,9 @@ export function parseScore(xmlText) {
           const dur = e.num('duration', 0) / div;
           const grace = !!e.child('grace'), chord = !!e.child('chord');
           const on = chord ? last : pos;
-          placed.push({ mi, at: on, grace });
+          const ht = e.child('pitch'), pt = e.num('staff', 1);
+          // pos : hauteur sur la portée, en demi-interlignes depuis la ligne du bas (null pour un silence). creuse : 0 noire, 1 blanche, 2 ronde.
+          placed.push({ mi, at: on, grace, staff: staffBase + pt - 1, pos: ht ? 7 * ht.num('octave') + LETTRES.indexOf(ht.textOf('step')) - (clefs[pt] ?? 30) : null, creuse: { half: 1, whole: 2, breve: 2 }[e.textOf('type')] ?? 0 });
           const nota = e.child('notations');
           if (nota && nota.child('fermata')) fermatas.push({ mi, at: on, dur });
           const p = e.child('pitch');
@@ -141,7 +147,7 @@ export function parseScore(xmlText) {
   return {
     title: root.textOf('work/work-title') || root.textOf('movement-title') || '',
     composer: creator && !/^music21$/i.test(creator) ? creator : '',
-    measures, notes, noteQ, marks: mk, nuances: nuances.map((x) => ({ q: abs(x), kind: x.kind, value: x.value, staff: x.staff })).sort((a, b) => a.q - b.q), fermatas: fer, staves: staffBase, lengthQ: r6(q), repeats,
+    measures, notes, noteQ, drawn: placed.filter((p) => !p.grace).map((p) => ({ mi: p.mi, q: abs(p), staff: p.staff, pos: p.pos, creuse: p.creuse })), marks: mk, nuances: nuances.map((x) => ({ q: abs(x), kind: x.kind, value: x.value, staff: x.staff })).sort((a, b) => a.q - b.q), fermatas: fer, staves: staffBase, lengthQ: r6(q), repeats,
   };
 }
 

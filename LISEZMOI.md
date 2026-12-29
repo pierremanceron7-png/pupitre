@@ -25,6 +25,14 @@ Sans GitHub : déposer le dossier `docs` sur <https://app.netlify.com/drop>, qui
 1. Copier les fichiers du dossier `scores` vers les **Téléchargements** de la tablette : câble USB, Quick Share ou Google Drive.
 2. Dans Pupitre : **Ajouter des partitions**, puis sélectionner tous les fichiers d'un coup (appui long sur le premier). L'explorateur de fichiers s'ouvre : si les partitions ne sont pas visibles, toucher ☰ en haut à gauche, puis **Téléchargements**.
 
+Formats acceptés : MusicXML (`.musicxml`, `.mxl`, `.xml`), projet Pupitre (`.pupitre`), et PDF pour accompagner un MusicXML.
+
+**Voir la partition exactement comme l'original (PDF)** : ajouter le PDF en même temps que le fichier MusicXML du même morceau, ou après. Pupitre retrouve tout seul le bon morceau et les bonnes pages, même au milieu d'un recueil (80 pages au maximum).
+- L'écran montre alors les vraies pages du PDF. Le MusicXML reste indispensable : c'est lui qui donne les notes au curseur, à l'écoute et à la lecture. Un PDF seul ne suffit pas.
+- Tablette debout : une page entière. Tablette couchée : la page est coupée entre deux lignes de musique. Le réglage *Taille de la partition* choisit entre page entière (*Petite*) et pleine largeur (*Grande*).
+- Réglages, *Affichage de ce morceau* : passer du PDF d'origine à la partition redessinée. Le bouton ⋯ permet d'ajouter ou de retirer le PDF.
+- Un PDF numérisé marche s'il est net et bien droit.
+
 Le bouton ⋯ à côté d'un morceau permet de le renommer, d'en enregistrer une copie ou un fichier, ou de le supprimer. Désinstaller l'application ou effacer les données de Chrome supprime aussi les partitions ajoutées et leurs annotations : gardez les fichiers d'origine, et enregistrez dans un fichier les projets auxquels vous tenez.
 
 ## 4. S'en servir
